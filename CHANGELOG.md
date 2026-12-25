@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - File names that are not UTF-8, mount points with full-width spaces, and times beyond the
   year 9999 no longer stop a command.
 - `preview > file` writes the original bytes, also for binary files.
+- `scrub`, `balance` and `device` print JSON when they change something with `--json`. The
+  command and the confirmation go to standard error then.
 - A missing device name, a port in use, `| head`, and malformed requests are reported
   instead of ending in a traceback.
 - The README named Timeshift as supported. It is not: it keeps its snapshots elsewhere.

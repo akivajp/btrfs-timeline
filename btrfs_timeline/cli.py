@@ -18,6 +18,7 @@ Cockpit モジュールにはサーバーサイドが存在せず、ブラウザ
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -621,33 +622,60 @@ def _confirm(operation, assume_yes: bool) -> bool:
 
 
 def _execute(operation, args) -> int:
-    """確認を取ってから実行し、終了コードを返す。"""
+    """確認を取ってから実行し、終了コードを返す。
+
+    ``--json`` では標準出力に JSON だけを書く。実行前の表示と確認は省かず、
+    標準エラー出力に回す。
+    """
+    if args.json:
+        with contextlib.redirect_stdout(sys.stderr):
+            result, code = _run_confirmed(operation, args)
+        if result is not None:
+            payload = {'command': result.operation.to_dict(), 'ok': result.ok,
+                       'raw': result.stdout}
+            if not result.ok:
+                payload['error'] = result.stderr.strip()
+            _emit_json(payload)
+        return code
+
+    result, code = _run_confirmed(operation, args)
+    if result is None:
+        return code
+    if result.stdout.strip():
+        print(result.stdout.rstrip())
+    if not result.ok:
+        print(result.stderr.rstrip(), file=sys.stderr)
+    return code
+
+
+def _run_confirmed(operation, args):
+    """確認を取り、実行する。
+
+    Returns:
+        ``(実行結果, 終了コード)``。実行しなかった場合、実行結果は None。
+        理由はその場で表示してある。
+    """
     prepared = _prepare(operation, getattr(args, 'sudo', False))
     if prepared is None:
         _fail('error.needs-root', command=operation.with_sudo().display())
-        return 1
+        return None, 1
     if not _confirm(prepared, getattr(args, 'yes', False)):
         print(_('operation.cancelled'))
-        return 1
+        return None, 1
 
     confirmation = None
     if prepared.confirm_token is not None:
         if not _confirm_token(prepared, getattr(args, 'confirm', None)):
             print(_('operation.cancelled'))
-            return 1
+            return None, 1
         confirmation = prepared.confirm_token
 
     try:
         result = operations_module.run(prepared, confirmation=confirmation)
     except OSError as error:
         print(_('error.prefix', message=error), file=sys.stderr)
-        return 1
-
-    if result.stdout.strip():
-        print(result.stdout.rstrip())
-    if not result.ok:
-        print(result.stderr.rstrip(), file=sys.stderr)
-    return 0 if result.ok else 1
+        return None, 1
+    return result, 0 if result.ok else 1
 
 
 def _read_status(operation, args, parse, to_dict) -> int:

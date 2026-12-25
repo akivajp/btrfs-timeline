@@ -10,6 +10,8 @@
 出力の見本は btrfs-progs のドキュメントと実機の出力から取っている。
 """
 
+import json
+
 import pytest
 
 from btrfs_timeline.core import maintenance, operations
@@ -325,6 +327,34 @@ def test_sudo_is_used_only_when_asked(never_runs, monkeypatch):
     monkeypatch.setattr('btrfs_timeline.cli.os.geteuid', lambda: 1000)
     assert cli.main(['balance', 'start', '/home', '--yes', '--sudo']) == 0
     assert never_runs[0][0].argv == ['sudo', 'btrfs', 'balance', 'start', '/home']
+
+
+@pytest.mark.parametrize('command', [
+    ['scrub', 'start', '/home', '--yes'],
+    ['balance', 'cancel', '/home', '--yes'],
+    ['device', 'remove', '/dev/sdz', '--path', '/home', '--confirm', '/dev/sdz'],
+])
+def test_changing_operations_emit_json_too(never_runs, as_root, capsys, command):
+    """``--json`` の標準出力は JSON だけ。確認のための表示は標準エラー出力に出す。"""
+    from btrfs_timeline import cli
+
+    assert cli.main(command + ['--json']) == 0
+    output = capsys.readouterr()
+    payload = json.loads(output.out)
+    assert payload['ok'] is True
+    assert payload['command']['argv'] == never_runs[0][0].argv
+    assert payload['command']['command'] in output.err
+
+
+def test_json_does_not_skip_the_confirmation(never_runs, as_root, monkeypatch, capsys):
+    from btrfs_timeline import cli
+
+    monkeypatch.setattr('btrfs_timeline.cli.sys.stdin.isatty', lambda: False)
+    assert cli.main(['scrub', 'start', '/home', '--json']) == 1
+    assert never_runs == []
+    output = capsys.readouterr()
+    assert output.out == ''
+    assert '--yes' in output.err
 
 
 def test_what_is_shown_is_what_is_run(never_runs, monkeypatch, capsys):
