@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """マウント情報の解析のテスト。"""
 
+import os
+
 from btrfs_timeline.core import mounts
 
 # 実環境から採取した mountinfo の抜粋 (オプションフィールドの個数が行ごとに違う点が重要)
@@ -58,3 +60,24 @@ def test_unescape_octal_in_path():
     sample = '30 1 0:32 /@ /mnt/my\\040disk rw,relatime - btrfs /dev/sda1 rw,subvol=/@\n'
     parsed = mounts.parse_mountinfo(sample)
     assert parsed[0].mount_point == '/mnt/my disk'
+
+
+def test_unicode_whitespace_does_not_split_a_field():
+    """全角空白はカーネルがエスケープしないので、区切りと見なしてはいけない。"""
+    sample = '30 1 0:32 /@ /mnt/写真\u30002026\x85a rw - btrfs /dev/sda1 rw,subvol=/@\n'
+    parsed = mounts.parse_mountinfo(sample)
+    assert [m.mount_point for m in parsed] == ['/mnt/写真\u30002026\x85a']
+
+
+def test_subvol_is_unescaped():
+    sample = '30 1 0:32 /my\\040vol /mnt rw - btrfs /dev/sda1 rw,subvol=/my\\040vol\n'
+    assert mounts.parse_mountinfo(sample)[0].subvol == '/my vol'
+
+
+def test_non_utf8_mount_point_does_not_break_reading(tmp_path):
+    """無関係なマウントの名前が UTF-8 でなくても、一覧全体は読める。"""
+    path = tmp_path / 'mountinfo'
+    path.write_bytes(b'30 1 8:1 / /mnt/\xff rw - ext4 /dev/sdb1 rw\n' + SAMPLE.encode())
+    parsed = mounts.read_mounts(str(path))
+    assert len(parsed) == 6
+    assert os.fsencode(parsed[0].mount_point) == b'/mnt/\xff'

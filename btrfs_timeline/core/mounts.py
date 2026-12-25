@@ -62,7 +62,7 @@ def _parse_subvol(super_options: str) -> Optional[str]:
     """スーパーブロックオプション列から ``subvol=`` の値を取り出す。"""
     for opt in super_options.split(','):
         if opt.startswith('subvol='):
-            return opt[len('subvol='):]
+            return _unescape(opt[len('subvol='):])
     return None
 
 
@@ -75,14 +75,18 @@ def parse_mountinfo(text: str) -> list:
         36 35 0:32 /@home /home rw,relatime shared:1 - btrfs /dev/sda1 rw,subvol=/@home
     """
     mounts = []
-    for line in text.splitlines():
-        fields = line.split()
-        if len(fields) < 10 or '-' not in fields:
-            continue
-        sep = fields.index('-')
+    # 区切りは半角空白と改行だけに限る。カーネルがエスケープするのは ASCII の
+    # 空白類だけなので、引数なしの split() / splitlines() では、全角空白 (U+3000) や
+    # U+0085 を含むマウント先が途中で割れ、別のパスとして読まれてしまう。
+    for line in text.split('\n'):
+        fields = line.split(' ')
         # セパレータの前: 必須フィールド 6 つ + 可変長のオプションフィールド
         # セパレータの後: fstype, source, super options
-        if sep < 6 or len(fields) < sep + 4:
+        try:
+            sep = fields.index('-', 6)
+        except ValueError:
+            continue
+        if len(fields) < sep + 4:
             continue
         mounts.append(MountPoint(
             mount_point=_unescape(fields[4]),
@@ -96,7 +100,9 @@ def parse_mountinfo(text: str) -> list:
 
 def read_mounts(path: str = MOUNTINFO_PATH) -> list:
     """システムの現在のマウント一覧を返す。"""
-    with open(path, encoding='utf-8') as handle:
+    # パスは任意のバイト列でありうる。無関係なマウントの名前が UTF-8 でないだけで
+    # 全コマンドが落ちないよう、os.fsdecode と同じ surrogateescape で読む
+    with open(path, encoding='utf-8', errors='surrogateescape') as handle:
         return parse_mountinfo(handle.read())
 
 
