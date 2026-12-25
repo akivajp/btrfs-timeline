@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """CLI の入出力の端で起きることのテスト (引数の不足・パイプ・使用中のポート)。"""
 
+import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -58,3 +60,29 @@ def test_preview_writes_the_original_bytes(tmp_path, monkeypatch, capfdbinary, d
     monkeypatch.setattr(mounts, 'read_mounts', lambda *a, **k: [mount])
     assert cli.main(['preview', str(tmp_path / 'a.dat')]) == 0
     assert capfdbinary.readouterr().out == data
+
+
+def test_restore_refuses_when_the_numbers_have_shifted(tmp_path, monkeypatch, capsys):
+    """番号を調べてから復元するまでに版が消えたら、別の版を書かずに止まる。"""
+    for number, content in ((1, 'one'), (2, 'three'), (3, 'fifteen')):
+        past = tmp_path / '.snapshots' / str(number) / 'snapshot'
+        past.mkdir(parents=True)
+        (past / 'a.txt').write_text(content, encoding='utf-8')
+    (tmp_path / 'a.txt').write_text('live', encoding='utf-8')
+    mount = mounts.MountPoint(mount_point=str(tmp_path), fs_type='btrfs',
+                              device='/dev/test', subvol='/@', root='/@')
+    monkeypatch.setattr(mounts, 'read_mounts', lambda *a, **k: [mount])
+    target, saved = str(tmp_path / 'a.txt'), tmp_path / 'saved.txt'
+
+    assert cli.main(['history', target, '--json']) == 0
+    second = json.loads(capsys.readouterr().out)['versions'][1]
+    command = ['restore', target, '--index', '2', '--expect-source', second['path'],
+               '--to', str(saved), '--lang', 'en']
+    assert cli.main(command) == 0
+    assert saved.read_text(encoding='utf-8') == 'three'
+    saved.unlink()
+
+    shutil.rmtree(tmp_path / '.snapshots' / '1')
+    assert cli.main(command) == 1
+    assert not saved.exists()
+    assert second['path'] in capsys.readouterr().err

@@ -139,6 +139,10 @@ btrfs-timeline restore ~/notes.md
 # `history` の「#」列に出る版番号で指定する
 btrfs-timeline restore ~/notes.md --index 2
 
+# スクリプトでは、その版について `history --json` が返した "path" も渡す。
+# 番号はスナップショットが削除されるとずれるので、ずれていれば復元せずに止まる
+btrfs-timeline restore ~/notes.md --index 2 --expect-source /home/.snapshots/7/snapshot/me/notes.md
+
 # スナップショット ID で指定することもできる
 btrfs-timeline restore ~/notes.md --snapshot 10129
 

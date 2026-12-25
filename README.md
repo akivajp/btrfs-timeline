@@ -138,6 +138,10 @@ btrfs-timeline restore ~/notes.md
 # Pick a version by the number shown in the "#" column of `history`
 btrfs-timeline restore ~/notes.md --index 2
 
+# In a script, also pass the "path" that `history --json` gave for that version:
+# numbers shift when a snapshot is deleted, and this refuses if they have
+btrfs-timeline restore ~/notes.md --index 2 --expect-source /home/.snapshots/7/snapshot/me/notes.md
+
 # Or by snapshot id
 btrfs-timeline restore ~/notes.md --snapshot 10129
 

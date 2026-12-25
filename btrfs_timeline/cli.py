@@ -296,6 +296,11 @@ def cmd_restore(args: argparse.Namespace) -> int:
         # label には翻訳済みの理由が入っている
         print(_('error.prefix', message=label), file=sys.stderr)
         return 1
+    if args.expect_source and os.path.abspath(args.expect_source) != source:
+        # 版番号は古い順の連番なので、確認してから今までの間にスナップショットが
+        # 1 つ消えるだけでずれる。見ていた版と違うものは書かない
+        _fail('error.source-changed', expected=args.expect_source, found=source)
+        return 1
 
     try:
         plan = restore_module.plan_restore(
@@ -1021,6 +1026,8 @@ def build_parser() -> argparse.ArgumentParser:
     selector = restore_parser.add_mutually_exclusive_group()
     selector.add_argument('--index', type=int, metavar='N', help=_('restore.option.index'))
     selector.add_argument('--snapshot', metavar='ID', help=_('restore.option.snapshot'))
+    restore_parser.add_argument('--expect-source', metavar='PATH',
+                                help=_('restore.option.expect-source'))
     # 復元先の指定方法も、同時に指定されると意味が決まらない
     destination_group = restore_parser.add_mutually_exclusive_group()
     destination_group.add_argument('--to', dest='destination', metavar='PATH',

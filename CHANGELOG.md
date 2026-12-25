@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages of `serve` can no longer be framed by other sites, which could trick someone into
   pressing the restore button.
 
+### Added
+
+- `restore --expect-source PATH` refuses to restore if `--index` no longer selects the
+  version the script looked at.
+
 ### Fixed
 
 - **The web UI could restore a different version from the one chosen.** Version numbers
