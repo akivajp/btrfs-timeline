@@ -6,7 +6,10 @@
 返すため、閉じ込めが破れると「公開したつもりのない領域が読める」ことになる。
 """
 
+import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -207,3 +210,19 @@ def test_past_listing_respects_the_root(tmp_path):
     with pytest.raises(PermissionError):
         browse.list_directory_at(str(tmp_path.parent), snapshot, mount=mount,
                                  root=str(tmp_path))
+
+
+@pytest.mark.parametrize('as_json', [True, False])
+def test_a_name_that_is_not_utf8_does_not_break_the_command(tmp_path, as_json):
+    """1 つあるだけで一覧全体が落ちると、Cockpit ではその場所を開けなくなる。"""
+    with open(os.path.join(os.fsencode(str(tmp_path)), b'\xff.txt'), 'w'):
+        pass
+    argv = [sys.executable, '-m', 'btrfs_timeline', 'browse', str(tmp_path)]
+    done = subprocess.run(argv + (['--json'] if as_json else []), capture_output=True,
+                          env={**os.environ, 'PYTHONIOENCODING': 'utf-8:strict'})
+    assert done.returncode == 0, done.stderr
+    if as_json:
+        name = json.loads(done.stdout.decode('utf-8'))['entries'][0]['name']
+        assert os.fsencode(name) == b'\xff.txt'
+    else:
+        assert b'\xff.txt' in done.stdout

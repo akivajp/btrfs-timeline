@@ -95,7 +95,8 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         """JSON のエラー応答を作る。"""
         return bottle.HTTPResponse(
             status=status,
-            body=json.dumps({'error': str(message)}, ensure_ascii=False),
+            # パスに UTF-8 でない名前が含まれうるので、ASCII の範囲で書き出す
+            body=json.dumps({'error': str(message)}),
             content_type='application/json; charset=utf-8',
         )
 

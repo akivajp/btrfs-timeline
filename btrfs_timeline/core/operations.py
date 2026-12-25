@@ -176,7 +176,9 @@ def run(operation: Operation, confirmed: bool = False,
             raise PermissionError(i18n.translate(
                 'error.confirmation-required', command=operation.display()))
 
+    # 出力にはパスが混ざる。UTF-8 でない名前が 1 つあっても例外にしない
     completed = subprocess.run(
-        operation.argv, capture_output=True, text=True, timeout=timeout)
+        operation.argv, capture_output=True, text=True,
+        errors='surrogateescape', timeout=timeout)
     return Result(operation=operation, returncode=completed.returncode,
                   stdout=completed.stdout, stderr=completed.stderr)

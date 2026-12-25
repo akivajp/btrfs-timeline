@@ -152,7 +152,7 @@ class Filesystem(NamedTuple):
 def _read(path: str) -> Optional[str]:
     """sysfs の値を 1 つ読む。読めなければ None。"""
     try:
-        with open(path, encoding='utf-8') as handle:
+        with open(path, encoding='utf-8', errors='replace') as handle:
             return handle.read().strip()
     except OSError:
         return None

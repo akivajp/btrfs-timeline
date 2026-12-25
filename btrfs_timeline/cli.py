@@ -21,6 +21,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import unicodedata
 from typing import Any, Optional
@@ -179,8 +180,12 @@ def config_payload(language: Optional[str] = None, read_only: bool = False,
 
 def _emit_json(payload: Any) -> None:
     """JSON を標準出力に書き出す (機械可読出力の唯一の経路)。"""
-    json.dump(payload, sys.stdout, ensure_ascii=False, indent=2)
-    sys.stdout.write('\n')
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    # UTF-8 でないファイル名は、Python の中では単独のサロゲートになっている。
+    # そのままでは UTF-8 で書き出せないので、JSON の \\udcXX 表記にする
+    # (1 つあるだけで、そのディレクトリの一覧全体が例外で落ちていた)
+    text = re.sub('[\ud800-\udfff]', lambda m: '\\u{0:04x}'.format(ord(m.group())), text)
+    sys.stdout.write(text + '\n')
 
 
 def cmd_history(args: argparse.Namespace) -> int:
@@ -1174,6 +1179,10 @@ def preselect_language(argv=None) -> Optional[str]:
 
 def main(argv=None) -> int:
     """エントリポイント。"""
+    for stream in (sys.stdout, sys.stderr):
+        # UTF-8 でないファイル名を、ls などと同じく元のバイト列のまま書き出す
+        if getattr(stream, 'errors', None) == 'strict' and hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='surrogateescape')
     i18n.set_language(i18n.detect_language(preselect_language(argv)))
     parser = build_parser()
     args = parser.parse_args(argv)

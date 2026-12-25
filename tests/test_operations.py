@@ -123,3 +123,9 @@ def test_to_dict_carries_everything_a_screen_needs():
     assert payload['risk'] == operations.SAFE
     assert payload['needs_root'] is False
     assert '/home' in payload['summary']
+
+
+def test_output_that_is_not_utf8_does_not_raise():
+    """エラー文にはパスが混ざる。UTF-8 でない名前で例外にしない。"""
+    result = operations.run(operations.describe(['printf', r'\377']))
+    assert result.stdout.encode('utf-8', 'surrogateescape') == b'\xff'
