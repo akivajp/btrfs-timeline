@@ -8,7 +8,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest (26.04) には Python 3.9 が用意されていない
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +27,7 @@ jobs:
         run: pip install -e '.[dev]'
 
       # ブラウザ側の操作テストは Node があるときだけ走る。
-      # ubuntu-latest には最初から入っているので、CI では必ず実行される。
+      # GitHub の Ubuntu には最初から入っているので、CI では必ず実行される。
       - name: Show Node version
         run: node --version
 
