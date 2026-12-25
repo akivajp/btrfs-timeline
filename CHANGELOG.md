@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`serve --root` could be left through an old symlink.** Where a directory or file of
   today was a symbolic link in a past snapshot, its versions were read through that link:
   files outside `--root` could be listed and previewed, and live content was shown as if
-  it were old. Such versions now count as missing.
+  it were old. Versions below a link that leads out of the snapshot or `--root` now count
+  as missing. If the file itself was a link, `preview` and `diff` show where it pointed
+  instead of reading that file, even if it is in the same snapshot.
 - A restored file could be read by other users while it was being copied, even if the
   original was private. A restore that changes the owner no longer keeps setuid or setgid.
 - Pages of `serve` can no longer be framed by other sites, which could trick someone into
