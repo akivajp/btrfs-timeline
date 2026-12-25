@@ -844,12 +844,14 @@ def cmd_devices(args: argparse.Namespace) -> int:
     # 落ちるが、**取れなかったことを 0 と偽らずに** 空のまま返す
     usage = {}
     usage_command = None
+    usage_commands = {}
     if getattr(args, 'usage', False):
         for filesystem in found:
             for mount in filesystem.mount_points[:1]:
                 breakdown, usage_command = devices_module.usage_by_device(
                     mount, use_sudo=getattr(args, 'sudo', False))
                 usage.update(breakdown)
+                usage_commands[filesystem.uuid] = usage_command
 
     if args.json:
         payload = {'filesystems': [filesystem_to_dict(f, usage) for f in found]}
@@ -913,7 +915,44 @@ def cmd_devices(args: argparse.Namespace) -> int:
                                _human_size(allocation.used_bytes)],
                               columns=((10, '<'), (12, '<'), (12, '>'))))
         print()
+        if getattr(args, 'usage', False):
+            _print_device_usage(filesystem, usage, usage_commands.get(filesystem.uuid))
     return 0
+
+
+def _print_device_usage(filesystem, usage: dict, command) -> None:
+    """どの割り当てがどのデバイスにどれだけあるかを表示する (``devices --usage``)。
+
+    root が無いと btrfs は内訳を出さない。何も無いように見せず、読めなかったことと、
+    読むためのコマンドを示す。
+    """
+    rows = []
+    for device in filesystem.devices:
+        found = usage.get(device.path) or {}
+        # 内訳が読めなかったデバイスは、未割り当ての量も N/A になっている
+        for name, size in (found.get('allocations') or {}).items():
+            rows.append((device.path, name, size))
+        if found.get('unallocated') is not None:
+            rows.append((device.path, _('web.column.unallocated'),
+                         found['unallocated']))
+    if command is not None:
+        # 裏で動いたコマンドは隠さない
+        print(_('devices.command-run', command=command.display(),
+                risk=_risk_label(command.risk)))
+    if not rows:
+        print(_('devices.usage.unavailable'))
+        if command is not None and command.argv[0] != 'sudo':
+            print('  ' + _('error.try-with-sudo',
+                           command=command.with_sudo().display()))
+        print()
+        return
+    print('  ' + _row([_('devices.column.device'), _('devices.column.allocation'),
+                       _('devices.column.total')],
+                      columns=((16, '<'), (20, '<'), (12, '>'))))
+    for path, name, size in rows:
+        print('  ' + _row([path, name, _human_size(size)],
+                          columns=((16, '<'), (20, '<'), (12, '>'))))
+    print()
 
 
 def cmd_device(args: argparse.Namespace) -> int:

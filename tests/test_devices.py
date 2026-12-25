@@ -13,6 +13,7 @@ import os
 
 import pytest
 
+from btrfs_timeline import cli
 from btrfs_timeline.core import devices, mounts, operations
 
 UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
@@ -381,6 +382,32 @@ def test_unprivileged_output_has_no_breakdown_and_says_so_by_being_empty():
     assert found['/dev/sda1']['allocations'] == {}
     assert found['/dev/sda1']['unallocated'] is None
     assert found['/dev/sda1']['size'] == 1999269527552
+
+
+@pytest.mark.parametrize('output', [ROOT_USAGE, UNPRIVILEGED_USAGE])
+def test_the_terminal_shows_the_breakdown_or_how_to_get_it(
+        output, sysfs, stats, monkeypatch, capsys):
+    """``devices --usage`` が、``--json`` でなくても結果を出すこと。
+
+    以前は btrfs に尋ねておきながら、端末には何も表示していなかった。
+    """
+    operation = devices.usage_operation('/mnt/tank')
+    found = devices.discover(_mounts())
+    monkeypatch.setattr(devices, 'discover', lambda: found)
+    monkeypatch.setattr(
+        devices, 'usage_by_device',
+        lambda path, use_sudo=False: (devices.parse_device_usage(
+            output.replace('/dev/sda1', '/dev/sdd1')), operation))
+    assert cli.main(['devices', '--usage', '--lang', 'en']) == 0
+    shown = capsys.readouterr().out
+    assert operation.display() in shown
+    if output is ROOT_USAGE:
+        assert 'Data,RAID0/4' in shown and '238.5 GiB' in shown
+        assert 'could not be read' not in shown
+    else:
+        assert 'Unallocated' not in shown
+        assert 'could not be read' in shown
+        assert 'sudo ' + operation.display() in shown
 
 
 def test_usage_uses_raw_numbers():

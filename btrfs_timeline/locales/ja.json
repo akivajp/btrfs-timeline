@@ -124,6 +124,7 @@
 
   "devices.command": "ファイルシステムとデバイス、容量の割り当て状況を表示する",
   "devices.option.usage": "各デバイスにどの割り当てがどれだけ載っているかも取得する（内訳には root が必要）",
+  "devices.usage.unavailable": "  デバイスごとの割り当ては読めませんでした",
   "devices.empty": "マウントされている btrfs ファイルシステムが見つかりません",
   "devices.mounted": "  マウント先: {paths}",
   "devices.state": "  状態: {state} / 実行中の操作: {operation}",

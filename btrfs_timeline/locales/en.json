@@ -124,6 +124,7 @@
 
   "devices.command": "show the filesystems, their devices and how space is allocated",
   "devices.option.usage": "also ask btrfs how much of each allocation sits on each device (needs root for the detail)",
+  "devices.usage.unavailable": "  What sits on each device could not be read.",
   "devices.empty": "no mounted btrfs filesystem found",
   "devices.mounted": "  mounted at: {paths}",
   "devices.state": "  state: {state} / operation in progress: {operation}",
