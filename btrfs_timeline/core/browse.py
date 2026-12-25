@@ -17,6 +17,7 @@ import os
 from typing import NamedTuple, Optional
 
 from .. import i18n
+from .snapshots import utc_from_timestamp
 
 
 class Entry(NamedTuple):
@@ -78,7 +79,7 @@ def _entry_info(entry, live_path: Optional[str] = None) -> Entry:
     try:
         info = entry.stat(follow_symlinks=False)
         size = info.st_size
-        mtime = datetime.datetime.fromtimestamp(info.st_mtime, datetime.timezone.utc)
+        mtime = utc_from_timestamp(info.st_mtime)
     except OSError:
         size = None
         mtime = None

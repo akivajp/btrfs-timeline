@@ -103,10 +103,22 @@ def _timestamp_from_name(name: str):
         return None
 
 
+def utc_from_timestamp(seconds: float) -> Optional[datetime.datetime]:
+    """ファイルの時刻を UTC の datetime にする。表せない値なら None。
+
+    btrfs の時刻は 64 ビットなので、壊れたアーカイブなどから西暦 1 万年を超える
+    値が入りうる。1 つのファイルのために一覧全体を落とさない。
+    """
+    try:
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def _mtime_utc(path: str):
     """ディレクトリの mtime を UTC の datetime として返す。"""
     try:
-        return datetime.datetime.fromtimestamp(os.stat(path).st_mtime, datetime.timezone.utc)
+        return utc_from_timestamp(os.stat(path).st_mtime)
     except OSError:
         return None
 

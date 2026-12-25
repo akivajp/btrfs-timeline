@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """ファイル履歴の組み立てのテスト。"""
 
+import datetime
 import os
 
 from btrfs_timeline.core import history, mounts, snapshots
@@ -169,3 +170,24 @@ def test_a_link_leaving_the_confinement_is_hidden(tmp_path):
     versions = history.list_versions(
         target, mount=_make_mount(tmp_path), root=str(tmp_path / 'docs'))
     assert versions[0].exists is False
+
+
+def test_an_mtime_beyond_the_calendar_does_not_break_anything(tmp_path, monkeypatch):
+    """西暦 1 万年を超える mtime でも、ファイルは「存在する」と扱う。"""
+    from btrfs_timeline.core import browse
+
+    _add_snapshot(tmp_path, 1, '2026-01-01 00:00:00', {'a.txt': 'x'})
+    target = tmp_path / 'a.txt'
+    target.write_text('x', encoding='utf-8')
+    real = datetime.datetime
+
+    class Limited(real):
+        """この環境のファイルシステムに依らず、範囲外の時刻を再現する。"""
+        @classmethod
+        def fromtimestamp(cls, *_args, **_kwargs):
+            raise ValueError('year 11476 is out of range')
+
+    monkeypatch.setattr(datetime, 'datetime', Limited)
+    versions = history.list_versions(str(target), mount=_make_mount(tmp_path))
+    assert [v.exists for v in versions] == [True, True]
+    assert [e.name for e in browse.list_directory(str(tmp_path))] == ['.snapshots', 'a.txt']

@@ -68,6 +68,8 @@ class _Probe(NamedTuple):
 def _stat_utc(path: str):
     """``(size, mtime)`` を返す。読めなければ ``(None, None)``。
 
+    時刻だけが表せない値のときは ``(size, None)``。**存在の判定には size を使う。**
+
     **必ず ``os.lstat`` を使うこと。** スナップショット内のシンボリックリンクが
     絶対パス (例: ``/home/akiva/x``) を指している場合、``os.stat`` はリンクを追って
     **ライブのファイル** を読んでしまう。その結果、過去のスナップショットの行に
@@ -79,7 +81,7 @@ def _stat_utc(path: str):
         info = os.lstat(path)
     except OSError:
         return None, None
-    return info.st_size, datetime.datetime.fromtimestamp(info.st_mtime, datetime.timezone.utc)
+    return info.st_size, snapshots_module.utc_from_timestamp(info.st_mtime)
 
 
 def _identity(probe: _Probe):
@@ -147,7 +149,7 @@ def probe_snapshots(target: str, snapshot_list=None, mount=None,
     for snapshot in snapshot_list:
         candidate = locate(snapshot, relative, mount, root=root)
         size, mtime = _stat_utc(candidate) if candidate else (None, None)
-        exists = mtime is not None
+        exists = size is not None
         probes.append(_Probe(
             snapshot=snapshot,
             path=candidate if exists else None,
@@ -201,7 +203,7 @@ def list_versions(target: str, include_live: bool = True, snapshot_list=None, mo
         # (リンク自体を lstat すると、リンク先パスの文字列長がサイズとして出てしまう)
         resolved = os.path.realpath(target)
         size, mtime = _stat_utc(resolved)
-        exists = mtime is not None
+        exists = size is not None
         # ライブ版が最新の版と同一内容でも、行としては必ず残す
         # (「今のファイルはこの版と同じ」と示せる方が UI として分かりやすい)
         result.append(Version(
