@@ -23,6 +23,7 @@ import re
 import xml.etree.ElementTree as ElementTree
 from typing import NamedTuple, Optional
 
+from .. import i18n
 from .mounts import MountPoint
 
 DEFAULT_SNAPSHOT_DIRNAME = '.snapshots'
@@ -31,8 +32,10 @@ DEFAULT_SNAPSHOT_DIRNAME = '.snapshots'
 # (ディレクトリの mtime と比較すると分かる。ローカル時刻と誤読すると時差分ずれる)
 SNAPPER_DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
 
-# btrbk 等が使う、名前の中に日時を埋め込む形式 (例: ``home.20260919T1901``)
-RE_TIMESTAMP_IN_NAME = re.compile(r'(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?')
+# btrbk 等が使う、名前の中に日時を埋め込む形式。
+# ``home.20260919T1901`` (long) と ``home.20260919T190100+0900`` (long-iso)
+RE_TIMESTAMP_IN_NAME = re.compile(
+    r'(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?([+-]\d{4})?')
 
 
 class Snapshot(NamedTuple):
@@ -80,17 +83,23 @@ def _parse_snapper_info(info_path: str):
 
 
 def _timestamp_from_name(name: str):
-    """ディレクトリ名に埋め込まれた日時を取り出す (btrbk 形式等)。"""
+    """ディレクトリ名に埋め込まれた日時を取り出す (btrbk 形式等)。
+
+    btrbk は **その機械のローカル時刻** で名前を付ける。UTC と読むと時差の分だけ
+    ずれるので、時差の表記 (long-iso) があればそれに従い、無ければローカル時刻とする。
+    """
     match = RE_TIMESTAMP_IN_NAME.search(name)
     if not match:
         return None
-    year, month, day, hour, minute, second = match.groups()
+    year, month, day, hour, minute, second, offset = match.groups()
     try:
-        return datetime.datetime(
-            int(year), int(month), int(day), int(hour), int(minute), int(second or 0),
-            tzinfo=datetime.timezone.utc,
-        )
-    except ValueError:
+        moment = datetime.datetime(
+            int(year), int(month), int(day), int(hour), int(minute), int(second or 0))
+        if offset:
+            moment = moment.replace(
+                tzinfo=datetime.datetime.strptime(offset, '%z').tzinfo)
+        return moment.astimezone(datetime.timezone.utc)
+    except (ValueError, OverflowError):
         return None
 
 
@@ -106,6 +115,11 @@ def discover(mount: MountPoint, snapshot_dirname: str = DEFAULT_SNAPSHOT_DIRNAME
     """マウントポイント配下のスナップショット群を検出して返す。
 
     取得日時の昇順で返す (日時が不明なものは末尾)。
+
+    Raises:
+        PermissionError: スナップショットの置き場所を読む権限が無い。snapper は既定で
+            ``.snapshots`` を root 専用にする。空として返すと「1 つも無い」に見え、
+            利用者は権限が足りないことに気付けない。
     """
     base = os.path.join(mount.mount_point, snapshot_dirname)
     if not os.path.isdir(base):
@@ -114,6 +128,8 @@ def discover(mount: MountPoint, snapshot_dirname: str = DEFAULT_SNAPSHOT_DIRNAME
     snapshots = []
     try:
         entries = sorted(os.listdir(base))
+    except PermissionError:
+        raise PermissionError(i18n.translate('error.permission-denied', path=base))
     except OSError:
         return []
 
@@ -123,8 +139,11 @@ def discover(mount: MountPoint, snapshot_dirname: str = DEFAULT_SNAPSHOT_DIRNAME
             continue
 
         # --- snapper レイアウト: <N>/snapshot が実体、<N>/info.xml がメタデータ
+        # (snapper の名前は必ず番号。それ以外で info.xml も無ければ、たまたま
+        # ``snapshot`` という名前のフォルダを持つ flat なスナップショットである)
         nested = os.path.join(entry_path, 'snapshot')
-        if os.path.isdir(nested):
+        has_info = os.path.isfile(os.path.join(entry_path, 'info.xml'))
+        if os.path.isdir(nested) and (name.isdigit() or has_info):
             taken_at, description = _parse_snapper_info(os.path.join(entry_path, 'info.xml'))
             if taken_at is None:
                 taken_at = _mtime_utc(entry_path)
@@ -132,6 +151,11 @@ def discover(mount: MountPoint, snapshot_dirname: str = DEFAULT_SNAPSHOT_DIRNAME
                 id=name, root=nested, taken_at=taken_at,
                 description=description, layout='snapper',
             ))
+            continue
+
+        # 作成中や、削除が途中で終わった snapper の番号には info.xml だけが残る。
+        # スナップショットとして数えると「その時点には無かった」という嘘の版が挟まる
+        if name.isdigit() and has_info:
             continue
 
         # --- 汎用 (flat) レイアウト: ディレクトリそのものがスナップショットの内容

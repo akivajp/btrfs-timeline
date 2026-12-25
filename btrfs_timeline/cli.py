@@ -191,6 +191,9 @@ def cmd_history(args: argparse.Namespace) -> int:
     except LookupError:
         _fail('error.no-btrfs-mount', path=target)
         return 1
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
+        return 1
 
     # 版番号は **絞り込みの前に** 振る。--omit-missing の有無で番号が動くと、
     # 表示された番号を restore --index に渡したときに別の版を指してしまう。
@@ -276,7 +279,11 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if mount is None:
         _fail('error.no-btrfs-mount', path=target)
         return 1
-    snapshot_list = snapshots_module.discover(mount)
+    try:
+        snapshot_list = snapshots_module.discover(mount)
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
+        return 1
 
     source, moment, label, index = _resolve_restore_source(
         target, args, mount, snapshot_list)
@@ -327,7 +334,11 @@ def cmd_snapshots(args: argparse.Namespace) -> int:
     if mount is None:
         _fail('error.no-btrfs-mount', path=target)
         return 1
-    found = snapshots_module.discover(mount)
+    try:
+        found = snapshots_module.discover(mount)
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
+        return 1
 
     if args.json:
         _emit_json({
@@ -404,6 +415,9 @@ def cmd_diff(args: argparse.Namespace) -> int:
         versions = history_module.list_versions(target)
     except LookupError:
         _fail('error.no-btrfs-mount', path=target)
+        return 1
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 
     numbered = list(enumerate(versions, start=1))
@@ -484,7 +498,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
     try:
         versions = history_module.list_versions(target)
         index, version = history_module.select_version(versions, args.index)
-    except LookupError as error:
+    except (LookupError, OSError) as error:
         print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 

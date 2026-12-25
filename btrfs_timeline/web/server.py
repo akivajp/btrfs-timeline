@@ -228,7 +228,10 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         mount = mounts_module.find_containing_mount(path)
         if mount is None:
             return fail(404, i18n.translate('error.no-btrfs-mount', path=path))
-        found = snapshots_module.discover(mount)
+        try:
+            found = snapshots_module.discover(mount)
+        except PermissionError as error:
+            return fail(403, error)
         return {
             'mount_point': mount.mount_point, 'subvol': mount.subvol,
             'snapshots': [snapshot_to_dict(s) for s in found],

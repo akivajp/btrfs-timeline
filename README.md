@@ -430,7 +430,8 @@ maintained twice.
 | flat | `<mount>/.snapshots/<name>` | btrbk, Timeshift, manual |
 
 Snapshot timestamps come from snapper's `info.xml` (which records **UTC**, despite
-carrying no timezone marker), from a timestamp embedded in the directory name, or from
+carrying no timezone marker), from a timestamp embedded in the directory name (local time
+unless it carries an offset, as btrbk writes it), or from
 the directory mtime, in that order.
 
 ## Roadmap
