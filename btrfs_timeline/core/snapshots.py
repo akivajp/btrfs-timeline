@@ -60,6 +60,10 @@ TIMESHIFT_SUBVOLUMES = ('@', '@home')
 TIMESHIFT_CONFIG_PATH = '/etc/timeshift/timeshift.json'
 
 
+# btrfs のサブボリュームの最上位が必ず持つ inode 番号 (BTRFS_FIRST_FREE_OBJECTID)
+SUBVOLUME_ROOT_INODE = 256
+
+
 class Snapshot(NamedTuple):
     """1 つのスナップショット。"""
 
@@ -359,6 +363,18 @@ def discover(mount: MountPoint, snapshot_dirname: str = DEFAULT_SNAPSHOT_DIRNAME
     return snapshots
 
 
+def _is_subvolume(path: str) -> bool:
+    """``path`` が btrfs のサブボリューム (スナップショットを含む) の最上位か。
+
+    最上位の inode 番号は必ず 256 になる。スナップショットの中に写った入れ子の
+    サブボリュームは空のディレクトリで、番号も違うので、取り違えない。
+    """
+    try:
+        return os.stat(path).st_ino == SUBVOLUME_ROOT_INODE
+    except OSError:
+        return False
+
+
 def _discover_in_mount(mount: MountPoint, snapshot_dirname: str) -> list:
     """マウントポイント直下の ``.snapshots`` にあるもの (snapper / flat) を返す。"""
     base = os.path.join(mount.mount_point, snapshot_dirname)
@@ -380,10 +396,13 @@ def _discover_in_mount(mount: MountPoint, snapshot_dirname: str) -> list:
 
         # --- snapper レイアウト: <N>/snapshot が実体、<N>/info.xml がメタデータ
         # (snapper の名前は必ず番号。それ以外で info.xml も無ければ、たまたま
-        # ``snapshot`` という名前のフォルダを持つ flat なスナップショットである)
+        # ``snapshot`` という名前のフォルダを持つ flat なスナップショットである。
+        # ただし、それ自体がサブボリュームなら、手製のスクリプトなどが
+        # ``<日付>/snapshot`` の形で取ったスナップショットである)
         nested = os.path.join(entry_path, 'snapshot')
         has_info = os.path.isfile(os.path.join(entry_path, 'info.xml'))
-        if os.path.isdir(nested) and (name.isdigit() or has_info):
+        if os.path.isdir(nested) and (
+                name.isdigit() or has_info or _is_subvolume(nested)):
             taken_at, description = _parse_snapper_info(os.path.join(entry_path, 'info.xml'))
             if taken_at is None:
                 taken_at = _mtime_utc(entry_path)

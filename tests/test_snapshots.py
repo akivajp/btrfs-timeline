@@ -125,6 +125,16 @@ def test_a_flat_snapshot_may_contain_a_folder_named_snapshot(tmp_path):
     assert [(s.layout, s.root) for s in found] == [('flat', str(entry))]
 
 
+def test_a_named_directory_may_hold_the_snapshot(tmp_path, monkeypatch):
+    """番号でない名前の下の ``snapshot`` も、サブボリュームなら 0.8.4 と同じく中身とみなす。"""
+    nested = tmp_path / '.snapshots' / 'daily-2026-09-19' / 'snapshot'
+    nested.mkdir(parents=True)
+    monkeypatch.setattr(
+        snapshots, 'SUBVOLUME_ROOT_INODE', nested.stat().st_ino, raising=False)
+    found = snapshots.discover(_make_mount(tmp_path))
+    assert [(s.id, s.root) for s in found] == [('daily-2026-09-19', str(nested))]
+
+
 def test_unreadable_snapshot_directory_is_an_error(tmp_path, monkeypatch, capsys):
     """権限が無いことを「1 つも無い」と見せない (snapper の既定は root 専用)。"""
     from btrfs_timeline import cli
