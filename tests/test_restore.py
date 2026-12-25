@@ -427,3 +427,59 @@ def test_special_files_are_refused_while_planning(tmp_path):
     for name in ('pipe', 'directory'):
         with pytest.raises(OSError):
             restore.plan_restore(str(tmp_path / name), str(source), in_place=True)
+
+
+def test_the_backup_is_on_disk_before_the_file_is_replaced(tmp_path, monkeypatch):
+    """電源が落ちても、上書きだけが残って退避が無い、ということにならない順で書く。"""
+    source, target = tmp_path / 'old.txt', tmp_path / 'notes.txt'
+    source.write_text('old', encoding='utf-8')
+    target.write_text('current', encoding='utf-8')
+    plan = restore.plan_restore(str(target), str(source), in_place=True)
+
+    steps = []
+    real_fsync, real_link, real_replace = os.fsync, os.link, os.replace
+
+    def fsync(descriptor):
+        path = os.readlink('/proc/self/fd/{0}'.format(descriptor))
+        steps.append('sync directory' if os.path.isdir(path) else 'sync file')
+        real_fsync(descriptor)
+
+    def link(*args, **kwargs):
+        steps.append('place backup')
+        real_link(*args, **kwargs)
+
+    def replace(*args):
+        steps.append('replace')
+        real_replace(*args)
+
+    monkeypatch.setattr(os, 'fsync', fsync)
+    monkeypatch.setattr(os, 'link', link)
+    monkeypatch.setattr(os, 'replace', replace)
+    restore.execute(plan)
+    assert steps == ['sync file', 'place backup', 'sync directory',
+                     'sync file', 'replace', 'sync directory']
+
+
+def test_nothing_is_replaced_when_the_disk_cannot_take_it(tmp_path, monkeypatch):
+    source, target = tmp_path / 'old.txt', tmp_path / 'notes.txt'
+    source.write_text('old', encoding='utf-8')
+    target.write_text('current', encoding='utf-8')
+    plan = restore.plan_restore(str(target), str(source), in_place=True, backup=False)
+
+    def full(_descriptor):
+        raise OSError(errno.ENOSPC, 'No space left on device')
+
+    monkeypatch.setattr(os, 'fsync', full)
+    with pytest.raises(OSError):
+        restore.execute(plan)
+    assert target.read_text(encoding='utf-8') == 'current'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['notes.txt', 'old.txt']
+
+
+def test_a_mode_without_read_permission_is_restored(tmp_path, monkeypatch):
+    """パーミッションを移した後に開き直すと、本人にも読めず失敗する。"""
+    source, saved = tmp_path / 'old.txt', tmp_path / 'saved.txt'
+    source.write_text('old', encoding='utf-8')
+    monkeypatch.setattr(restore, '_copy_metadata', lambda _source, made: os.chmod(made, 0o200))
+    restore.clone_file(str(source), str(saved))
+    assert saved.stat().st_mode & 0o777 == 0o200

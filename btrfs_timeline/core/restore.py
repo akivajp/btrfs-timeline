@@ -208,6 +208,24 @@ def _copy_metadata(source: str, temporary: str) -> None:
     os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
+def _sync_directory(path: str) -> None:
+    """``path`` の中での作成と改名を、ディスクに書き込ませる。
+
+    できなくても失敗にはしない。この時点でファイルは既に置き終わっており、
+    ディレクトリの fsync を受け付けないファイルシステムもあるため。
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
 def _require_regular(path: str) -> None:
     """通常のファイルでなければ断る。FIFO を開くと書き手を待って止まる。"""
     if not stat.S_ISREG(os.lstat(path).st_mode):
@@ -250,7 +268,15 @@ def clone_file(source: str, destination: str, overwrite: bool = True) -> str:
         else:
             _require_regular(source)
             method = _clone_contents(source, temporary)
-            _copy_metadata(source, temporary)
+            # 元が読み取りを許さないパーミッションだと、移した後では開けない
+            descriptor = os.open(temporary, os.O_RDONLY | os.O_CLOEXEC)
+            try:
+                _copy_metadata(source, temporary)
+                # 置き換える前にディスクへ書き込ませる。空き不足や故障で書けない場合も、
+                # 今あるファイルを失う前にここで分かる
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
         if overwrite:
             os.replace(temporary, destination)
         else:
@@ -262,6 +288,9 @@ def clone_file(source: str, destination: str, overwrite: bool = True) -> str:
         except OSError:
             pass
         raise
+    # 上書きの前の退避は、ここまで終わってから次へ進む。そうしないと、直後に電源が
+    # 落ちたとき、上書きだけが残って退避が無い状態になりうる
+    _sync_directory(os.path.dirname(destination) or '.')
     return method
 
 

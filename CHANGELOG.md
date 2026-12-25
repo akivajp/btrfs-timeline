@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are not UTF-8 work too.
 - **Restoring failed for long file names** (about 80 Japanese characters), overwrote a file
   that had appeared since the plan was shown, and hung on a FIFO.
+- A restore is flushed to disk before it replaces anything, and so is the backup of the
+  current file, so that a power failure cannot leave the one without the other.
 - **The diff called different files identical** when they differed only in bytes that are
   not UTF-8, or only beyond the first 256 KiB. A version that could not be read was shown as
   empty. Lines without a newline at the end ran into the next one.
