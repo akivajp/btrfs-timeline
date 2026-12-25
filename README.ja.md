@@ -17,7 +17,7 @@ Mac の Time Machine のような感覚で。
 
 ## なぜ作るのか
 
-snapper や btrbk、Timeshift で自動スナップショットを取っていれば、
+snapper や btrbk で自動スナップショットを取っていれば、
 **すべてのファイルのすべての過去版は既に手元にあります**。
 しかし実際に1つ取り戻そうとすると、スナップショットの置き場所を知っていて、
 どれが十分古いかを当てて、コマンドラインでファイルを見比べる必要があります。
@@ -438,7 +438,10 @@ Python と JavaScript の双方から読める形式を1つにしておくこと
 | レイアウト | パスの形 | 主な出所 |
 | --- | --- | --- |
 | snapper | `<マウント>/.snapshots/<番号>/snapshot` + `info.xml` | snapper |
-| flat | `<マウント>/.snapshots/<名前>` | btrbk, Timeshift, 手動運用 |
+| flat | `<マウント>/.snapshots/<名前>` | btrbk, 手動運用 |
+
+Timeshift はスナップショットを別の場所 (最上位のサブボリュームの
+`timeshift-btrfs/snapshots`) に置くため、まだ対応していません。
 
 取得日時は、snapper の `info.xml` (タイムゾーン表記が無いが **UTC**)、
 ディレクトリ名に埋め込まれた日時 (btrbk の付け方に合わせ、時差の表記が無ければ

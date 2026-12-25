@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **`serve --root` could be left through an old symlink.** Where a directory or file of
+  today was a symbolic link in a past snapshot, its versions were read through that link:
+  files outside `--root` could be listed and previewed, and live content was shown as if
+  it were old. Such versions now count as missing.
+- A restored file could be read by other users while it was being copied, even if the
+  original was private. A restore that changes the owner no longer keeps setuid or setgid.
+
+### Fixed
+
+- **The web UI could restore a different version from the one chosen.** Version numbers
+  shift when snapper deletes a snapshot while the page is open. The page now checks that
+  the version is still the one it showed, and reloads the list if not.
+- **Restoring failed for long file names** (about 80 Japanese characters), overwrote a file
+  that had appeared since the plan was shown, and hung on a FIFO.
+- **The diff called different files identical** when they differed only in bytes that are
+  not UTF-8, or only beyond the first 256 KiB. A version that could not be read was shown as
+  empty. Lines without a newline at the end ran into the next one.
+- **Snapshots that may not be read looked like no snapshots.** snapper makes `.snapshots`
+  private by default; `history`, `snapshots`, `diff` and `restore` now say so and exit
+  with 1.
+- Times in btrbk names are read as local time, as btrbk writes them, not as UTC. The
+  `long-iso` format is understood too.
+- Leftovers of deleted snapper snapshots no longer add a false "did not exist" period.
+- The dashboard shows devices and mount points of filesystems on LUKS and LVM.
+- Files on another filesystem mounted below a btrfs one are no longer given its history.
+- File names that are not UTF-8, mount points with full-width spaces, and times beyond the
+  year 9999 no longer stop a command.
+- `preview > file` writes the original bytes, also for binary files.
+- A missing device name, a port in use, `| head`, and malformed requests are reported
+  instead of ending in a traceback.
+- The README named Timeshift as supported. It is not: it keeps its snapshots elsewhere.
+
 ## [0.8.4] - 2026-09-23
 
 ### Fixed

@@ -17,7 +17,7 @@ changed nothing are not worth a row.
 
 ## Why this exists
 
-If you run btrfs with automatic snapshots (snapper, btrbk, Timeshift), you already have
+If you run btrfs with automatic snapshots (snapper, btrbk), you already have
 every previous version of every file. Getting one back, however, means knowing where the
 snapshots live, guessing which one is old enough, and comparing files by hand on the
 command line. It works, but it is expert-only — and it is the one thing people actually
@@ -427,7 +427,10 @@ maintained twice.
 | Layout | Path shape | Typical source |
 | --- | --- | --- |
 | snapper | `<mount>/.snapshots/<N>/snapshot` + `info.xml` | snapper |
-| flat | `<mount>/.snapshots/<name>` | btrbk, Timeshift, manual |
+| flat | `<mount>/.snapshots/<name>` | btrbk, manual |
+
+Timeshift keeps its snapshots elsewhere (`timeshift-btrfs/snapshots` on the top-level
+subvolume), which is not supported yet.
 
 Snapshot timestamps come from snapper's `info.xml` (which records **UTC**, despite
 carrying no timezone marker), from a timestamp embedded in the directory name (local time
