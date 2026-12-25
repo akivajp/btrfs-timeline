@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
 import sys
 from typing import Optional
 
@@ -109,6 +110,8 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         """
         if not raw:
             raise ValueError(i18n.translate('error.path-required'))
+        if not isinstance(raw, str):
+            raise ValueError(i18n.translate('error.bad-request'))
         path = os.path.abspath(os.path.expanduser(raw))
         browse_module.ensure_within(path, settings.root)
         return path
@@ -347,7 +350,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         operation = maintenance_module.scrub_status_operation(path)
         try:
             result = operations_module.run(operation, timeout=10)
-        except OSError as error:
+        except (OSError, subprocess.SubprocessError) as error:
             return fail(500, error)
         payload = scrub_to_dict(maintenance_module.parse_scrub_status(result.stdout))
         payload['path'] = path
@@ -371,7 +374,10 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
 
         try:
             payload = bottle.request.json or {}
-        except ValueError:
+        except (ValueError, bottle.HTTPError):
+            # 新しい bottle は、壊れた JSON を自前の HTML のエラーにする
+            return fail(400, i18n.translate('error.bad-request'))
+        if not isinstance(payload, dict):
             return fail(400, i18n.translate('error.bad-request'))
 
         try:

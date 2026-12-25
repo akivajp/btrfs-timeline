@@ -12,6 +12,7 @@
 
 import json
 import os
+import subprocess
 
 import pytest
 
@@ -549,3 +550,28 @@ def test_a_past_link_cannot_be_used_to_list_outside_the_root(escaping, tree):
                         expect_errors=True)
     assert page.status_int == 404
     assert 'secret.txt' not in page.text
+
+
+@pytest.mark.parametrize('body', ['{broken', '[1]', '"text"', '{"path": 5}'])
+def test_a_malformed_restore_request_is_answered_as_json(app, body):
+    """画面は JSON の error を表示する。HTML の 500 では理由が分からない。"""
+    page = app.post('/api/restore', body, content_type='application/json',
+                    expect_errors=True)
+    assert page.status_int == 400
+    assert page.json['error']
+
+
+def test_a_name_that_is_not_utf8_can_be_named_in_an_error(app, tree):
+    page = app.post_json('/api/restore', {'path': str(tree / '\udcff')}, expect_errors=True)
+    assert page.status_int == 404
+    assert page.json['error']
+
+
+def test_a_scrub_query_that_times_out_is_answered(app, monkeypatch):
+    def slow(operation, **_kwargs):
+        raise subprocess.TimeoutExpired(operation.argv, 10)
+
+    monkeypatch.setattr(server_module.operations_module, 'run', slow)
+    page = app.get('/api/scrub', {'path': '/mnt'}, expect_errors=True)
+    assert page.status_int == 500
+    assert page.json['error']
