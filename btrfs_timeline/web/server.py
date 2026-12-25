@@ -19,6 +19,7 @@ import logging
 import os
 import subprocess
 import sys
+import urllib.parse
 from typing import Optional
 
 from .. import i18n
@@ -107,12 +108,11 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
 
         bottle の ``query.get`` は **バイト列を latin-1 として読んだ文字列** を返す。
         そのまま使うと、ASCII 以外のパスが全て化けて「存在しない」になる。
-        UTF-8 でないファイル名も指せるよう、OS のパスと同じ規則で読む。
+        読み方を bottle の版に頼らないよう、元の問い合わせ文字列から直接読む。
+        UTF-8 でないファイル名も指せるよう、OS のパスと同じ規則にする。
         """
-        value = bottle.request.query.get(name)
-        if value is None:
-            return None
-        return value.encode('latin-1').decode('utf-8', 'surrogateescape')
+        values = urllib.parse.parse_qs(bottle.request.query_string, errors='surrogateescape')
+        return values[name][-1] if name in values else None
 
     def checked_path(raw: Optional[str]) -> str:
         """クエリで渡されたパスを検証して絶対パスにする。
