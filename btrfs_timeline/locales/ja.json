@@ -21,6 +21,7 @@
   "error.same-path": "復元元と復元先が同じです: {path}",
   "error.path-not-found": "そのパスは存在しません: {path}",
   "error.not-a-directory": "ディレクトリではありません: {path}",
+  "error.not-a-regular-file": "通常のファイルではありません: {path}",
   "error.permission-denied": "読み取り権限がありません: {path}",
   "error.not-in-snapshot": "スナップショット {id} の時点には存在しませんでした: {path}",
   "error.not-our-module": "btrfs-timeline が設置したものではないため、削除しません: {path}",

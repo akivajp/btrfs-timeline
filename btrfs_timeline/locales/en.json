@@ -21,6 +21,7 @@
   "error.same-path": "source and destination are the same: {path}",
   "error.path-not-found": "no such path: {path}",
   "error.not-a-directory": "not a directory: {path}",
+  "error.not-a-regular-file": "not a regular file: {path}",
   "error.permission-denied": "permission denied: {path}",
   "error.not-in-snapshot": "this path did not exist in snapshot {id}: {path}",
   "error.not-our-module": "this was not installed by btrfs-timeline, refusing to remove it: {path}",

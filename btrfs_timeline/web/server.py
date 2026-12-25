@@ -265,7 +265,10 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         except (OSError, ValueError) as error:
             return fail(400, error)
 
-        content = diff_module.read_text(version.path, settings.preview_limit)
+        try:
+            content = diff_module.read_text(version.path, settings.preview_limit)
+        except OSError as error:
+            return fail(403 if isinstance(error, PermissionError) else 400, error)
         return {
             'path': version.path,
             'index': number,
@@ -295,12 +298,15 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         except (OSError, ValueError) as error:
             return fail(400, error)
 
-        result = diff_module.unified(
-            before.path, after.path,
-            before_label='#{0}'.format(before_index),
-            after_label='#{0}'.format(after_index),
-            limit=settings.preview_limit,
-        )
+        try:
+            result = diff_module.unified(
+                before.path, after.path,
+                before_label='#{0}'.format(before_index),
+                after_label='#{0}'.format(after_index),
+                limit=settings.preview_limit,
+            )
+        except OSError as error:
+            return fail(403 if isinstance(error, PermissionError) else 400, error)
         return {
             'path': path,
             'from': before_index,

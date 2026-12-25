@@ -8,6 +8,8 @@
 
 import os
 
+import pytest
+
 from btrfs_timeline.core import diff
 
 
@@ -132,3 +134,64 @@ def test_a_symlink_reads_as_its_target_path(tmp_path):
     link = tmp_path / 'link'
     os.symlink(live, link)
     assert diff.read_text(str(link)).text == live
+
+
+def _bytes(path, data):
+    path.write_bytes(data)
+    return str(path)
+
+
+def test_lines_without_a_final_newline_stay_apart(tmp_path):
+    """末尾に改行が無いファイルで ``-b+c`` と 1 行に繋がらない。"""
+    result = diff.unified(_bytes(tmp_path / 'a', b'a\nb'), _bytes(tmp_path / 'b', b'a\nc'))
+    note = '\\ No newline at end of file'
+    assert result.text.splitlines()[-4:] == ['-b', note, '+c', note]
+
+
+def test_a_cut_line_is_not_reported_as_lacking_a_newline(tmp_path):
+    result = diff.unified(_bytes(tmp_path / 'a', b'aaaaaaaa\n'),
+                          _bytes(tmp_path / 'b', b'bbbbbbbb\n'), limit=4)
+    assert result.truncated is True
+    assert 'No newline' not in result.text
+
+
+def test_only_newlines_split_lines(tmp_path):
+    """改頁などを含む行の途中に、差分の記号を挟まない。"""
+    result = diff.unified(_bytes(tmp_path / 'a', b'x\x0cy\n'), _bytes(tmp_path / 'b', b'x\x0cz\n'))
+    assert '-x\x0cy\n+x\x0cz\n' in result.text
+
+
+def test_different_non_utf8_text_is_not_identical(tmp_path):
+    """読めない文字がどれも同じ置換文字になっても、「同じ」とは言わない。"""
+    result = diff.unified(_bytes(tmp_path / 'a', 'あ\n'.encode('shift_jis')),
+                          _bytes(tmp_path / 'b', 'い\n'.encode('shift_jis')))
+    assert result.identical is False
+    assert '-\\x82\\xa0' in result.text and '+\\x82\\xa2' in result.text
+
+
+def test_files_that_differ_past_the_limit_are_not_identical(tmp_path):
+    a = _bytes(tmp_path / 'a', b'x' * 20 + b'1')
+    b = _bytes(tmp_path / 'b', b'x' * 20 + b'2')
+    os.utime(a, (1, 1))
+    result = diff.unified(a, b, limit=10)
+    assert result.identical is False
+    assert result.truncated is True
+
+
+def test_unreadable_is_not_the_same_as_missing(tmp_path, monkeypatch):
+    """権限で読めない版を「空」として見せない。"""
+    path = _write(tmp_path / 'a.txt', 'data')
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr('builtins.open', refuse)
+    with pytest.raises(PermissionError):
+        diff.read_text(path)
+
+
+def test_a_fifo_is_refused_instead_of_waiting(tmp_path):
+    """FIFO を開くと書き手を待って止まる。サーバーごと固まるので開かない。"""
+    os.mkfifo(tmp_path / 'pipe')
+    with pytest.raises(OSError):
+        diff.read_text(str(tmp_path / 'pipe'))

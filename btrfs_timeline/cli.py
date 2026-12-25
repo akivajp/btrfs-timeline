@@ -428,9 +428,14 @@ def cmd_diff(args: argparse.Namespace) -> int:
         print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 
-    result = diff_module.unified(
-        before.path, after.path,
-        before_label='#{0}'.format(before_index), after_label='#{0}'.format(after_index))
+    try:
+        result = diff_module.unified(
+            before.path, after.path,
+            before_label='#{0}'.format(before_index),
+            after_label='#{0}'.format(after_index))
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
+        return 1
 
     if args.json:
         _emit_json({
@@ -483,7 +488,11 @@ def cmd_preview(args: argparse.Namespace) -> int:
         print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 
-    content = diff_module.read_text(version.path, args.limit)
+    try:
+        content = diff_module.read_text(version.path, args.limit)
+    except OSError as error:
+        print(_('error.prefix', message=error), file=sys.stderr)
+        return 1
 
     if args.json:
         _emit_json({
