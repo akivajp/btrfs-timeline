@@ -163,6 +163,7 @@
   "error.try-with-sudo": "it may work with root: {command}",
   "error.needs-root": "this needs root. Run it yourself, or add --sudo: {command}",
   "error.needs-confirm": "refusing to run without confirmation. Pass --confirm {token} when there is no terminal to ask at.",
+  "error.device-required": "name the device to operate on",
   "error.replace-needs-target": "replace needs two devices: the one being retired and the one being overwritten",
   "error.needs-yes": "refusing to run without a confirmation. Pass --yes when there is no terminal to ask at.",
   "scrub.command": "check every block against its checksum, and repair what it can",

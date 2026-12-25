@@ -508,6 +508,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
         return 1
 
     try:
+        chunk, _truncated = diff_module.read_bytes(version.path, args.limit)
         content = diff_module.read_text(version.path, args.limit)
     except OSError as error:
         print(_('error.prefix', message=error), file=sys.stderr)
@@ -521,10 +522,14 @@ def cmd_preview(args: argparse.Namespace) -> int:
         })
         return 0
 
-    if content.binary:
+    if content.binary and sys.stdout.isatty():
         print(_('preview.binary'), file=sys.stderr)
         return 1
-    sys.stdout.write(content.text)
+    # リダイレクトでファイルに落とせるよう、元のバイト列のまま書く。文字列を経由すると
+    # UTF-8 でないファイルが置換文字だらけになり、気付かないまま壊れたものが残る
+    sys.stdout.flush()
+    sys.stdout.buffer.write(chunk)
+    sys.stdout.buffer.flush()
     if content.truncated:
         print(_('preview.truncated'), file=sys.stderr)
     return 0
@@ -874,6 +879,9 @@ def cmd_device(args: argparse.Namespace) -> int:
                             lambda status: {'raw': status.raw})
     if args.action == 'replace-cancel':
         return _execute(devices_module.replace_cancel_operation(path), args)
+    if not args.device:
+        _fail('error.device-required')
+        return 2
     if args.action == 'add':
         return _execute(
             devices_module.add_operation(args.device, path, force=args.force), args)
@@ -1189,7 +1197,15 @@ def main(argv=None) -> int:
     if not getattr(args, 'func', None):
         parser.print_help()
         return 1
-    return args.func(args)
+    try:
+        code = args.func(args)
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        # ``| head`` などで読み手が先に閉じた。終了時の flush でもう一度
+        # 例外にならないよう、行き先を捨て場に替えてから終わる
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
 
 
 if __name__ == '__main__':

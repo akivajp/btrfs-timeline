@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from typing import Optional
 
 from .. import i18n
@@ -529,5 +530,10 @@ def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
         print(i18n.translate('serve.read-only'), flush=True)
 
     import bottle
-    bottle.run(app=app, host=host, port=port, debug=debug, quiet=not debug)
+    try:
+        bottle.run(app=app, host=host, port=port, debug=debug, quiet=not debug)
+    except OSError as error:
+        # ポートが使用中、特権ポート、存在しないアドレスなど
+        print(i18n.translate('error.prefix', message=error), file=sys.stderr)
+        return 1
     return 0

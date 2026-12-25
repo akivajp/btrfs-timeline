@@ -163,6 +163,7 @@
   "error.try-with-sudo": "root なら読めるかもしれません: {command}",
   "error.needs-root": "この操作には root が必要です。ご自身で実行するか、--sudo を付けてください: {command}",
   "error.needs-confirm": "確認を取れないため実行しません。端末が無い場所では --confirm {token} を付けてください。",
+  "error.device-required": "対象のデバイスを指定してください",
   "error.replace-needs-target": "replace にはデバイスが 2 つ必要です（抜ける側と、上書きされる側）",
   "error.needs-yes": "確認を取れないため実行しません。端末が無い場所では --yes を付けてください。",
   "scrub.command": "全ブロックをチェックサムと照合し、直せるものを修復する",
