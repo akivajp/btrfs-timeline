@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Snapshots made by Timeshift in BTRFS mode are supported.** They are at the top level of the
+  filesystem, so that has to be mounted once, read-only; the README shows how. Nothing else has
+  to be set up, and the CLI, the web UI and the Cockpit module all find them.
+- When no snapshots are found because Timeshift's are not mounted, or do not contain `@home`,
+  `history`, `snapshots`, `restore` and the web UI say so. In the JSON of `history` and
+  `snapshots` this is the new `hint`; `mounts --json` has a new `fs_id`.
 - `restore --expect-source PATH` refuses to restore if `--index` no longer selects the
   version the script looked at.
 
@@ -53,7 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command and the confirmation go to standard error then.
 - A missing device name, a port in use, `| head`, and malformed requests are reported
   instead of ending in a traceback.
-- The README named Timeshift as supported. It is not: it keeps its snapshots elsewhere.
 
 ## [0.8.4] - 2026-09-23
 

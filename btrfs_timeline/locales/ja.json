@@ -76,6 +76,9 @@
   "snapshots.mount": "マウント: {mount} (subvol={subvol})",
   "snapshots.count": "検出数: {count}",
 
+  "hint.timeshift-not-mounted": "Timeshift の btrfs スナップショットはファイルシステムの最上位にありますが、そこがマウントされていません。読み取り専用でマウントしてから、もう一度試してください: sudo mkdir -p /mnt/btrfs-top && sudo mount -o ro,nosuid,nodev,subvolid=5 {device} /mnt/btrfs-top",
+  "hint.timeshift-not-included": "Timeshift のスナップショットはありますが、{subvol} を含むものがありません。Timeshift が取るのは @ と、設定で有効にした場合の @home だけです。",
+
   "mounts.command": "btrfs のマウント一覧を表示する",
 
   "browse.command": "ディレクトリの内容を一覧表示する",

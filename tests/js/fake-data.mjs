@@ -48,7 +48,12 @@ export const fakeHistory = async (path) => {
   return historyOf(path);
 };
 
-const historyOf = (path) => ({
+const historyOf = (path) => (process.env.HINT ? {
+  // スナップショットが 1 つも無く、その理由の案内が付いてくる場合
+  target: path,
+  versions: [version(1, { is_live: true, path, first_snapshot_id: null })],
+  hint: { key: 'hint.timeshift-not-mounted', params: { device: '/dev/sdz9' } },
+} : {
   target: path,
   versions: [
     version(1),

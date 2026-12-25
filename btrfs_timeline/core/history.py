@@ -217,6 +217,17 @@ def list_versions(target: str, include_live: bool = True, snapshot_list=None, mo
     return result
 
 
+def hint(target: str, versions) -> Optional[dict]:
+    """スナップショットが 1 つも無かったときに、利用者への案内を返す。
+
+    形は ``snapshots.hint`` を参照。1 つでも見つかっていれば None。
+    """
+    if any(not v.is_live for v in versions):
+        return None
+    mount = mounts_module.find_containing_mount(target)
+    return snapshots_module.hint(mount) if mount is not None else None
+
+
 def path_in_snapshot(snapshot, target: str, mount=None, root: Optional[str] = None,
                      follow_last: bool = False) -> str:
     """``target`` に対応する、スナップショット内のパスを返す。

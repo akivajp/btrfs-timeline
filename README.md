@@ -17,7 +17,7 @@ changed nothing are not worth a row.
 
 ## Why this exists
 
-If you run btrfs with automatic snapshots (snapper, btrbk), you already have
+If you run btrfs with automatic snapshots (snapper, btrbk, Timeshift), you already have
 every previous version of every file. Getting one back, however, means knowing where the
 snapshots live, guessing which one is old enough, and comparing files by hand on the
 command line. It works, but it is expert-only — and it is the one thing people actually
@@ -432,14 +432,44 @@ maintained twice.
 | --- | --- | --- |
 | snapper | `<mount>/.snapshots/<N>/snapshot` + `info.xml` | snapper |
 | flat | `<mount>/.snapshots/<name>` | btrbk, manual |
+| timeshift | `<top level>/timeshift-btrfs/snapshots/<date>/@` (and `@home`) + `info.json` | Timeshift in BTRFS mode |
 
-Timeshift keeps its snapshots elsewhere (`timeshift-btrfs/snapshots` on the top-level
-subvolume), which is not supported yet.
-
-Snapshot timestamps come from snapper's `info.xml` (which records **UTC**, despite
-carrying no timezone marker), from a timestamp embedded in the directory name (local time
-unless it carries an offset, as btrbk writes it), or from
+Snapshot timestamps come from the metadata file (snapper's `info.xml` records **UTC**,
+despite carrying no timezone marker), from a timestamp embedded in the directory name (local
+time unless it carries an offset, as btrbk and Timeshift write it), or from
 the directory mtime, in that order.
+
+### Timeshift
+
+Timeshift keeps its BTRFS snapshots at the top level of the filesystem, which is normally not
+mounted. Mount it once, read-only, and every command, the web UI and the Cockpit module find
+the snapshots by themselves; there is nothing to configure:
+
+```shell
+sudo mkdir -p /mnt/btrfs-top
+sudo mount -o ro,nosuid,nodev,subvolid=5 "$(findmnt -nvo SOURCE /)" /mnt/btrfs-top
+btrfs-timeline snapshots /
+```
+
+Any mount point will do, as long as you can enter it. To keep it across reboots, add a line to
+`/etc/fstab` with the UUID that your `/` line has:
+
+```
+UUID=<uuid>  /mnt/btrfs-top  btrfs  ro,nosuid,nodev,subvolid=5  0  0
+```
+
+- btrfs-timeline never mounts anything itself. If it finds no snapshots but Timeshift is set to
+  BTRFS mode, it prints the command to run.
+- `/` is read from `@`, and `/home` from `@home`. **Timeshift leaves `@home` out unless you
+  enable it in its settings**; snapshots without it are skipped for files in `/home`. Other
+  subvolumes are never in Timeshift's snapshots.
+- The top level exposes everything in the filesystem at a second place, with the usual file
+  permissions. Mounting it read-only keeps the snapshots from being changed by accident:
+  Timeshift makes them writable.
+- If `@home` is on a btrfs filesystem of its own, mount the top level of that one too.
+- Timeshift's RSYNC mode is not supported.
+- Before Linux 5.18, restoring from here makes a full copy instead of a reflink, because the
+  snapshot is on a different mount.
 
 ## Roadmap
 

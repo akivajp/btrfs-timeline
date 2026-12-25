@@ -109,6 +109,14 @@ def _fail(key: str, **params) -> None:
     print(_('error.prefix', message=_(key, **params)), file=sys.stderr)
 
 
+def _print_hint(hint: Optional[dict]) -> None:
+    """スナップショットが見つからない理由の案内があれば、標準エラー出力に書く。"""
+    if hint:
+        key, params = hint['key'], hint['params']
+        sys.stdout.flush()
+        print(_(key, **params), file=sys.stderr)
+
+
 def version_to_dict(version: history_module.Version, index: int) -> dict:
     """``Version`` を JSON 化できる辞書にする。
 
@@ -201,6 +209,7 @@ def cmd_history(args: argparse.Namespace) -> int:
         print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 
+    hint = history_module.hint(target, versions)
     # 版番号は **絞り込みの前に** 振る。--omit-missing の有無で番号が動くと、
     # 表示された番号を restore --index に渡したときに別の版を指してしまう。
     numbered = list(enumerate(versions, start=1))
@@ -211,11 +220,13 @@ def cmd_history(args: argparse.Namespace) -> int:
         _emit_json({
             'target': target,
             'versions': [version_to_dict(v, i) for i, v in numbered],
+            'hint': hint,
         })
         return 0
 
     if not numbered:
         print(_('history.empty', path=target))
+        _print_hint(hint)
         return 0
 
     print(target)
@@ -236,6 +247,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             index, first, last, _human_size(version.size),
             version.snapshot_count or '-', state,
         ]))
+    _print_hint(hint)
     return 0
 
 
@@ -296,6 +308,8 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if source is None:
         # label には翻訳済みの理由が入っている
         print(_('error.prefix', message=label), file=sys.stderr)
+        if not snapshot_list:
+            _print_hint(snapshots_module.hint(mount))
         return 1
     if args.expect_source and os.path.abspath(args.expect_source) != source:
         # 版番号は古い順の連番なので、確認してから今までの間にスナップショットが
@@ -351,11 +365,13 @@ def cmd_snapshots(args: argparse.Namespace) -> int:
         print(_('error.prefix', message=error), file=sys.stderr)
         return 1
 
+    hint = None if found else snapshots_module.hint(mount)
     if args.json:
         _emit_json({
             'mount_point': mount.mount_point,
             'subvol': mount.subvol,
             'snapshots': [snapshot_to_dict(s) for s in found],
+            'hint': hint,
         })
         return 0
 
@@ -366,6 +382,7 @@ def cmd_snapshots(args: argparse.Namespace) -> int:
             [snapshot.id, _local(snapshot.taken_at), snapshot.layout, snapshot.description],
             columns=((10, '<'), (20, '<'), (10, '<')),
         ))
+    _print_hint(hint)
     return 0
 
 

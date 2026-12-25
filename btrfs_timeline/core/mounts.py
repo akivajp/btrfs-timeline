@@ -36,6 +36,13 @@ class MountPoint(NamedTuple):
     root: str
     """マウント元のファイルシステム内パス (mountinfo の 4 番目のフィールド)"""
 
+    fs_id: Optional[str] = None
+    """ファイルシステムごとに決まる番号 (``major:minor``。mountinfo の 3 番目)。
+
+    同じ btrfs のマウントかどうかはこれで比べる。``device`` は、複数のデバイスから
+    成る btrfs ではマウントごとに違う名前になりうる。
+    """
+
 
 def _unescape(field: str) -> str:
     """mountinfo 内の 8 進エスケープ (``\\040`` 等) を復号する。
@@ -94,6 +101,7 @@ def parse_mountinfo(text: str) -> list:
             device=_unescape(fields[sep + 2]),
             subvol=_parse_subvol(fields[sep + 3]),
             root=_unescape(fields[3]),
+            fs_id=fields[2],
         ))
     return mounts
 

@@ -76,6 +76,9 @@
   "snapshots.mount": "Mount: {mount} (subvol={subvol})",
   "snapshots.count": "Found: {count}",
 
+  "hint.timeshift-not-mounted": "Timeshift keeps its btrfs snapshots at the top level of the filesystem, which is not mounted. Mount it read-only and try again: sudo mkdir -p /mnt/btrfs-top && sudo mount -o ro,nosuid,nodev,subvolid=5 {device} /mnt/btrfs-top",
+  "hint.timeshift-not-included": "Timeshift snapshots were found, but none of them contains {subvol}. Timeshift takes @ and, only if it is enabled in its settings, @home.",
+
   "mounts.command": "list btrfs mounts",
 
   "browse.command": "list the contents of a directory",

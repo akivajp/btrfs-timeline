@@ -17,7 +17,7 @@ Mac の Time Machine のような感覚で。
 
 ## なぜ作るのか
 
-snapper や btrbk で自動スナップショットを取っていれば、
+snapper、btrbk、Timeshift などで自動スナップショットを取っていれば、
 **すべてのファイルのすべての過去版は既に手元にあります**。
 しかし実際に1つ取り戻そうとすると、スナップショットの置き場所を知っていて、
 どれが十分古いかを当てて、コマンドラインでファイルを見比べる必要があります。
@@ -443,13 +443,43 @@ Python と JavaScript の双方から読める形式を1つにしておくこと
 | --- | --- | --- |
 | snapper | `<マウント>/.snapshots/<番号>/snapshot` + `info.xml` | snapper |
 | flat | `<マウント>/.snapshots/<名前>` | btrbk, 手動運用 |
+| timeshift | `<最上位>/timeshift-btrfs/snapshots/<日時>/@` (と `@home`) + `info.json` | Timeshift の BTRFS モード |
 
-Timeshift はスナップショットを別の場所 (最上位のサブボリュームの
-`timeshift-btrfs/snapshots`) に置くため、まだ対応していません。
+取得日時は、付属のファイル (snapper の `info.xml` はタイムゾーン表記が無いが **UTC**)、
+ディレクトリ名に埋め込まれた日時 (btrbk や Timeshift の付け方に合わせ、時差の表記が
+無ければローカル時刻)、ディレクトリの mtime の順で判定します。
 
-取得日時は、snapper の `info.xml` (タイムゾーン表記が無いが **UTC**)、
-ディレクトリ名に埋め込まれた日時 (btrbk の付け方に合わせ、時差の表記が無ければ
-ローカル時刻)、ディレクトリの mtime の順で判定します。
+### Timeshift
+
+Timeshift の BTRFS スナップショットはファイルシステムの最上位にあり、そこは普段
+マウントされていません。一度だけ読み取り専用でマウントすれば、すべてのコマンドと Web UI、
+Cockpit モジュールが自動で見つけます。設定は不要です。
+
+```shell
+sudo mkdir -p /mnt/btrfs-top
+sudo mount -o ro,nosuid,nodev,subvolid=5 "$(findmnt -nvo SOURCE /)" /mnt/btrfs-top
+btrfs-timeline snapshots /
+```
+
+マウント先は、自分が入れる場所ならどこでもかまいません。再起動後も残すには、`/etc/fstab` に
+次の行を足します。UUID は `/` の行と同じものです。
+
+```
+UUID=<uuid>  /mnt/btrfs-top  btrfs  ro,nosuid,nodev,subvolid=5  0  0
+```
+
+- btrfs-timeline が自分でマウントすることはありません。スナップショットが見つからず、
+  Timeshift が BTRFS モードに設定されている場合は、実行するコマンドを表示します。
+- `/` は `@`、`/home` は `@home` から読みます。**Timeshift は、設定で有効にしない限り `@home` を
+  含めません**。`/home` のファイルについては、`@home` の無いスナップショットを飛ばします。
+  ほかのサブボリュームは、Timeshift のスナップショットには入りません。
+- 最上位をマウントすると、ファイルシステムの全体が、もう1か所からも見えるようになります
+  (ファイルの権限は元のままです)。Timeshift のスナップショットは書き込める状態で作られるので、
+  誤って変えないように読み取り専用でマウントしてください。
+- `@home` が別の btrfs にある場合は、そちらの最上位もマウントしてください。
+- Timeshift の RSYNC モードには対応していません。
+- Linux 5.18 より前では、スナップショットが別のマウントにあるため、ここからの復元は
+  reflink ではなく通常のコピーになります。
 
 ## ロードマップ
 

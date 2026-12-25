@@ -27,6 +27,7 @@ let moment = null;          // 表示中のスナップショット (null なら
 let target = null;          // 履歴を出している対象のライブパス
 let targetIsDirectory = false;
 let versions = [];
+let hint = null;            // スナップショットが 1 つも無いときの案内 (訳文のキーと値)
 let selectedVersion = null;
 let previewMode = 'content';
 let pendingRestore = null;
@@ -212,8 +213,9 @@ const stateLabel = (version) => {
 
 const renderVersions = () => {
   el('timeline-target').textContent = target;
-  el('timeline-hint').hidden = !targetIsDirectory;
-  el('timeline-hint').textContent = t('web.directory.hint');
+  // スナップショットが 1 つも無い理由が分かっていれば、そちらを優先して出す
+  el('timeline-hint').hidden = !targetIsDirectory && !hint;
+  el('timeline-hint').textContent = hint ? t(hint.key, hint.params) : t('web.directory.hint');
 
   const head = el('versions-head');
   head.replaceChildren();
@@ -287,6 +289,7 @@ const loadHistory = async (path, isDirectory) => {
   target = data.target;
   targetIsDirectory = Boolean(isDirectory);
   versions = data.versions;
+  hint = data.hint || null;
   selectedVersion = null;
   el('preview-box').hidden = true;
   renderVersions();

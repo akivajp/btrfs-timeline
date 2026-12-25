@@ -134,8 +134,8 @@ def _stage(tmp_path, flavour):
     """
     for name in ('app.js', 'devices.js', 'i18n.js', 'pages.js'):
         as_module(tmp_path, name)
-    for name in ('drive.mjs', 'drive-devices.mjs', 'drive-restore.mjs', 'dom.mjs',
-                 'fake-data.mjs'):
+    for name in ('drive.mjs', 'drive-devices.mjs', 'drive-restore.mjs', 'drive-hint.mjs',
+                 'dom.mjs', 'fake-data.mjs'):
         _copy(os.path.join(FIXTURES, name), tmp_path / name)
 
     if flavour == 'cockpit':
@@ -264,6 +264,18 @@ def test_cockpit_module_parses(tmp_path):
     with open(os.path.join(COCKPIT, 'transport.js'), encoding='utf-8') as handle:
         target.write_text(handle.read(), encoding='utf-8')
     subprocess.run([NODE, '--check', str(target)], check=True)
+
+
+@pytest.mark.parametrize('flavour', ['web', 'cockpit'])
+def test_the_reason_for_an_empty_history_is_shown(tmp_path, flavour):
+    """案内はディレクトリでもファイルでも出る。無ければファイルでは何も出さない。"""
+    shown = _drive(tmp_path, flavour, 'drive-hint.mjs', {'HINT': '1'})
+    for screen in (shown['directory'], shown['file']):
+        assert screen['hidden'] is False
+        assert 'subvolid=5 /dev/sdz9 ' in screen['text']
+    usual = _drive(tmp_path, flavour, 'drive-hint.mjs', {'HINT': ''})
+    assert usual['directory']['text'] == i18n.load_catalog('en')['web.directory.hint']
+    assert usual['file']['hidden'] is True
 
 
 # --------------------------------------------------------------------------

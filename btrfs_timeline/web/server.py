@@ -256,6 +256,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         return {
             'mount_point': mount.mount_point, 'subvol': mount.subvol,
             'snapshots': [snapshot_to_dict(s) for s in found],
+            'hint': None if found else snapshots_module.hint(mount),
         }
 
     @app.route('/api/history')
@@ -272,6 +273,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         return {
             'target': path,
             'versions': [version_to_dict(v, i) for i, v in enumerate(versions, start=1)],
+            'hint': history_module.hint(path, versions),
         }
 
     @app.route('/api/preview')
