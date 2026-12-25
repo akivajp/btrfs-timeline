@@ -310,3 +310,120 @@ def test_selection_rejects_the_live_version(tmp_path):
 
     assert source is None
     assert 'live' in reason
+
+
+# --------------------------------------------------------------------------
+# 名前の長さ・割り込み・権限
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize('in_place', [False, True])
+def test_long_names_can_be_restored(tmp_path, in_place):
+    """名前の上限は 255 バイト。日本語なら 80 文字ほどで届く。"""
+    source = tmp_path / 'old.txt'
+    source.write_text('old', encoding='utf-8')
+    target = tmp_path / ('写' * 84 + '.md')
+    target.write_text('CURRENT', encoding='utf-8')
+
+    plan = restore.plan_restore(str(target), str(source), in_place=in_place)
+    restore.execute(plan)
+
+    assert open(plan.destination, encoding='utf-8').read() == 'old'
+    assert plan.destination.endswith('.md')
+    if in_place:
+        assert open(plan.backup, encoding='utf-8').read() == 'CURRENT'
+
+
+@pytest.mark.parametrize('hardlinks', [True, False])
+def test_a_file_that_appeared_after_planning_is_not_overwritten(
+        tmp_path, monkeypatch, hardlinks):
+    """計画の後で復元先に現れたファイルは、誰も見ていないので消さない。"""
+    if not hardlinks:
+        def refuse(*_args, **_kwargs):
+            raise PermissionError(errno.EPERM, 'Operation not permitted')
+        monkeypatch.setattr(os, 'link', refuse)
+
+    source = tmp_path / 'old.txt'
+    source.write_text('old', encoding='utf-8')
+    plan = restore.plan_restore(str(tmp_path / 'notes.txt'), str(source))
+    with open(plan.destination, 'w', encoding='utf-8') as handle:
+        handle.write('SOMEONE ELSE')
+
+    with pytest.raises(FileExistsError):
+        restore.execute(plan)
+    assert open(plan.destination, encoding='utf-8').read() == 'SOMEONE ELSE'
+    assert [n for n in os.listdir(tmp_path) if 'btrfs-timeline' in n] == []
+
+
+def test_restoring_works_without_hardlinks(tmp_path, monkeypatch):
+    """ハードリンクを持たないファイルシステム (FAT など) にも書ける。"""
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(errno.EPERM, 'Operation not permitted')
+    monkeypatch.setattr(os, 'link', refuse)
+    source = tmp_path / 'old.txt'
+    source.write_text('old', encoding='utf-8')
+    plan = restore.plan_restore(str(tmp_path / 'notes.txt'), str(source))
+    restore.execute(plan)
+    assert open(plan.destination, encoding='utf-8').read() == 'old'
+
+
+def test_mtime_is_kept_to_the_nanosecond(tmp_path):
+    source = tmp_path / 'old.txt'
+    source.write_text('old', encoding='utf-8')
+    os.utime(source, ns=(1758000000123456789, 1758000000123456789))
+    restore.clone_file(str(source), str(tmp_path / 'new.txt'))
+    assert os.stat(tmp_path / 'new.txt').st_mtime_ns == os.stat(source).st_mtime_ns
+
+
+def test_a_private_file_is_never_readable_by_others(tmp_path, monkeypatch):
+    """コピーの途中でも、他人から読める状態を作らない。"""
+    source = tmp_path / 'secret.txt'
+    source.write_text('old', encoding='utf-8')
+    os.chmod(source, 0o600)
+    seen = []
+    original = restore._copy_metadata
+
+    def spy(origin, temporary):
+        seen.append(os.stat(temporary).st_mode & 0o077)
+        original(origin, temporary)
+
+    monkeypatch.setattr(restore, '_copy_metadata', spy)
+    restore.clone_file(str(source), str(tmp_path / 'new.txt'))
+    assert seen == [0]
+
+
+def test_setuid_is_dropped_when_the_owner_changes(tmp_path, monkeypatch):
+    """root で復元したとき、利用者のプログラムを root の setuid にしない。"""
+    source = tmp_path / 'tool'
+    source.write_text('#!', encoding='utf-8')
+    os.chmod(source, 0o6755)
+    restore.clone_file(str(source), str(tmp_path / 'same-owner'))
+    assert os.stat(tmp_path / 'same-owner').st_mode & 0o7777 == 0o6755
+
+    original = os.lstat
+
+    def someone_elses(path, *args, **kwargs):
+        info = original(path, *args, **kwargs)
+        if str(path) != str(source):
+            return info
+        fields = list(info)
+        fields[4] += 1
+        fields[5] += 1
+        return os.stat_result(fields, {'st_atime_ns': 0, 'st_mtime_ns': 0})
+
+    monkeypatch.setattr(os, 'lstat', someone_elses)
+    restore.clone_file(str(source), str(tmp_path / 'other-owner'))
+    monkeypatch.undo()
+    assert os.stat(tmp_path / 'other-owner').st_mode & 0o7777 == 0o755
+
+
+def test_special_files_are_refused_while_planning(tmp_path):
+    """FIFO を開くと止まり、ディレクトリは置き換えられない。予行の段階で断る。"""
+    os.mkfifo(tmp_path / 'pipe')
+    source = tmp_path / 'old.txt'
+    source.write_text('old', encoding='utf-8')
+    (tmp_path / 'directory').mkdir()
+    with pytest.raises(OSError):
+        restore.plan_restore(str(tmp_path / 'notes.txt'), str(tmp_path / 'pipe'))
+    for name in ('pipe', 'directory'):
+        with pytest.raises(OSError):
+            restore.plan_restore(str(tmp_path / name), str(source), in_place=True)

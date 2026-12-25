@@ -39,6 +39,9 @@ FICLONE = 0x40049409
 # 兄弟ファイル名に埋め込む日時の書式 (表示と同じくローカル時刻で埋める)
 TIMESTAMP_FORMAT = '%Y%m%dT%H%M%S'
 
+# 1 つのファイル名に使えるバイト数の上限 (Linux の NAME_MAX)
+NAME_MAX = 255
+
 # 上書き前の退避ファイルに付けるラベル
 BACKUP_LABEL = 'before-restore'
 
@@ -68,6 +71,13 @@ class RestorePlan(NamedTuple):
     size: Optional[int]
     """復元元のバイト数 (シンボリックリンクならリンク文字列長)"""
 
+    overwrite: bool = True
+    """復元先にある既存のファイルを置き換えてよいか。
+
+    計画を立てた時点で復元先に何も無ければ False になる。実行までの間に別のものが
+    現れていた場合、それは計画のときに誰も見ていない内容なので、消さずに断る。
+    """
+
 
 class RestoreResult(NamedTuple):
     """復元の実行結果。"""
@@ -94,6 +104,19 @@ def _stamp(moment: Optional[datetime.datetime] = None) -> str:
     return moment.strftime(TIMESTAMP_FORMAT)
 
 
+def _fit(root: str, tail: str) -> str:
+    """``root + tail`` が名前の長さの上限に収まるよう、``root`` の末尾を削る。
+
+    上限は **文字数ではなくバイト数** なので、日本語のファイル名は 80 文字ほどで届く。
+    文字の途中では切らない。
+    """
+    # 連番 (-1, -2, ...) が付く余地も残しておく
+    limit = NAME_MAX - len(os.fsencode(tail)) - 8
+    while len(root) > 1 and len(os.fsencode(root)) > limit:
+        root = root[:-1]
+    return root
+
+
 def sibling_path(path: str, moment: Optional[datetime.datetime] = None,
                  label: Optional[str] = None) -> str:
     """``path`` の隣に作る、衝突しないファイル名を返す。
@@ -104,11 +127,10 @@ def sibling_path(path: str, moment: Optional[datetime.datetime] = None,
     """
     directory, name = os.path.split(path)
     root, ext = os.path.splitext(name)
-    parts = [root]
-    if label:
-        parts.append(label)
+    parts = [label] if label else []
     parts.append(_stamp(moment))
-    base = '.'.join(parts)
+    tail = '.' + '.'.join(parts)
+    base = _fit(root, tail + ext) + tail
 
     candidate = os.path.join(directory, base + ext)
     counter = 1
@@ -123,14 +145,15 @@ def _temporary_path(destination: str) -> str:
     """``destination`` と同じディレクトリに作る一時ファイルのパス。
 
     ``os.replace`` で原子的に差し替えるには、同じファイルシステム上
-    (= 同じディレクトリ) に置く必要がある。
+    (= 同じディレクトリ) に置く必要がある。元の名前は含めない。含めると、
+    長い名前のファイルだけ上限を超えて復元できなくなる。
     """
-    directory, name = os.path.split(destination)
+    directory = os.path.dirname(destination)
     counter = 0
     while True:
         suffix = '' if counter == 0 else '-{0}'.format(counter)
         candidate = os.path.join(
-            directory, '.{0}.btrfs-timeline.{1}{2}.tmp'.format(name, os.getpid(), suffix))
+            directory, '.btrfs-timeline.{0}{1}.tmp'.format(os.getpid(), suffix))
         if not os.path.lexists(candidate):
             return candidate
         counter += 1
@@ -144,7 +167,10 @@ def _clone_contents(source: str, temporary: str) -> str:
     カーネルが古い=EINVAL 等) だが、いずれも「コピーすれば達成できる」点では同じなので
     まとめて拾う。
     """
-    with open(source, 'rb') as src, open(temporary, 'xb') as dst:
+    # 最初は本人だけが読める形で作る。パーミッションを移すのはコピーの後なので、
+    # 既定の 0644 で作ると、0600 のファイルがその間だけ他人から読めてしまう
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    with os.fdopen(descriptor, 'wb') as dst, open(source, 'rb') as src:
         try:
             fcntl.ioctl(dst.fileno(), FICLONE, src.fileno())
             return 'reflink'
@@ -166,18 +192,55 @@ def _copy_metadata(source: str, temporary: str) -> None:
 
     所有者は引き継がない。``chown`` は root を要するうえ、
     このツールは非特権で動かせることを前提にしているため。
+
+    所有者が変わるときは setuid / setgid を落とす (``cp -p`` と同じ)。残すと、
+    root で復元したときに利用者のプログラムが **root の setuid** になってしまう。
     """
     info = os.lstat(source)
-    os.chmod(temporary, stat.S_IMODE(info.st_mode))
-    os.utime(temporary, (info.st_atime, info.st_mtime))
+    made = os.lstat(temporary)
+    mode = stat.S_IMODE(info.st_mode)
+    if made.st_uid != info.st_uid:
+        mode &= ~stat.S_ISUID
+    if made.st_gid != info.st_gid:
+        mode &= ~stat.S_ISGID
+    os.chmod(temporary, mode)
+    # 秒の浮動小数点を経由すると、ナノ秒の桁が落ちて元の mtime と一致しなくなる
+    os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
-def clone_file(source: str, destination: str) -> str:
+def _require_regular(path: str) -> None:
+    """通常のファイルでなければ断る。FIFO を開くと書き手を待って止まる。"""
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        raise OSError(i18n.translate('error.not-a-regular-file', path=path))
+
+
+def _move_without_overwriting(temporary: str, destination: str) -> None:
+    """``destination`` が空いているときだけ、``temporary`` をそこへ移す。
+
+    ``os.replace`` は既存のファイルを黙って消す。ハードリンクの作成は、相手が
+    存在すれば必ず失敗するので、確認と作成の間に割り込まれる隙が無い。
+    """
+    try:
+        os.link(temporary, destination, follow_symlinks=False)
+    except OSError:
+        if os.path.lexists(destination):
+            raise FileExistsError(i18n.translate('error.destination-exists', path=destination))
+        # FAT などハードリンクを持たないファイルシステム。直前の確認で代える
+        os.replace(temporary, destination)
+        return
+    os.unlink(temporary)
+
+
+def clone_file(source: str, destination: str, overwrite: bool = True) -> str:
     """``source`` を ``destination`` に複製し、使った方法を返す。
 
     シンボリックリンクはリンクとして作り直す。**リンクを辿ってはいけない。**
     スナップショット内の絶対シンボリックリンクを辿ると、過去の版を復元したつもりで
     現在のファイルの内容を書き込むことになる。
+
+    Raises:
+        FileExistsError: ``overwrite`` が False で、``destination`` が既に在る。
+        OSError: ``source`` が通常のファイルでもリンクでもない。
     """
     temporary = _temporary_path(destination)
     try:
@@ -185,9 +248,13 @@ def clone_file(source: str, destination: str) -> str:
             os.symlink(os.readlink(source), temporary)
             method = 'symlink'
         else:
+            _require_regular(source)
             method = _clone_contents(source, temporary)
             _copy_metadata(source, temporary)
-        os.replace(temporary, destination)
+        if overwrite:
+            os.replace(temporary, destination)
+        else:
+            _move_without_overwriting(temporary, destination)
     except BaseException:
         # 失敗時に一時ファイルを残さない (残ると次回の復元でゴミが見える)
         try:
@@ -228,6 +295,9 @@ def plan_restore(target: str, source: str,
     if not is_symlink and os.path.isdir(source):
         raise IsADirectoryError(i18n.translate('error.source-is-directory', path=source))
 
+    if not is_symlink:
+        _require_regular(source)
+
     if destination is not None:
         destination = os.path.abspath(destination)
         if os.path.lexists(destination) and not overwrite:
@@ -245,10 +315,16 @@ def plan_restore(target: str, source: str,
         raise FileNotFoundError(
             i18n.translate('error.destination-directory-missing', path=parent))
 
+    # 置き換えられるのもファイルだけ。先に断っておかないと、予行では成功と出て
+    # 実行してから失敗する
+    exists = os.path.lexists(destination)
+    if exists and not os.path.islink(destination):
+        _require_regular(destination)
+
     # 退避が要るのは「上書きする」かつ「上書きされる中身が実在する」ときだけ。
     # 退避先の日時は版の日時ではなく現在時刻にする (退避したのは今の内容なので)。
     backup_path = None
-    if in_place and backup and os.path.lexists(destination):
+    if in_place and backup and exists:
         backup_path = sibling_path(destination, None, label=BACKUP_LABEL)
 
     size = None
@@ -260,6 +336,7 @@ def plan_restore(target: str, source: str,
     return RestorePlan(
         source=source, destination=destination, in_place=bool(in_place),
         backup=backup_path, is_symlink=is_symlink, size=size,
+        overwrite=exists,
     )
 
 
@@ -273,7 +350,7 @@ def execute(plan: RestorePlan, dry_run: bool = False) -> RestoreResult:
         return RestoreResult(plan=plan, method='dry-run', dry_run=True)
 
     if plan.backup:
-        clone_file(plan.destination, plan.backup)
+        clone_file(plan.destination, plan.backup, overwrite=False)
 
-    method = clone_file(plan.source, plan.destination)
+    method = clone_file(plan.source, plan.destination, overwrite=plan.overwrite)
     return RestoreResult(plan=plan, method=method, dry_run=False)
