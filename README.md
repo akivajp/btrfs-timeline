@@ -11,19 +11,18 @@ Time Machine does it, from a browser.
 
 ![The web UI: a file browser on the left, and on the right the versions of the selected file, each with a preview and a restore button](https://raw.githubusercontent.com/akivajp/btrfs-timeline/main/docs/screenshots/screenshot-history-en.png)
 
-One file, five rows: a stretch when it did not exist yet, three contents it has held
-since, and the file as it stands now. Fifty-six snapshots went into that — the ones that
-changed nothing are not worth a row.
+Here the history of one file takes five rows: the time before it existed, three versions,
+and the file as it is now. There are 56 snapshots behind it; those in which the file did not
+change are merged into one row.
 
 ## Why this exists
 
 If you run btrfs with automatic snapshots (snapper, btrbk, Timeshift), you already have
-every previous version of every file. Getting one back, however, means knowing where the
-snapshots live, guessing which one is old enough, and comparing files by hand on the
-command line. It works, but it is expert-only — and it is the one thing people actually
-need snapshots for.
+your files as they were at each snapshot. Getting one back, however, means knowing where the
+snapshots are, guessing which one has the version you want, and comparing files by hand on
+the command line. That is hard unless you are used to it.
 
-The tools that exist today each stop somewhere short of this:
+Existing tools do something else:
 
 | Tool | What it does | Why it may not fit |
 | --- | --- | --- |
@@ -33,8 +32,8 @@ The tools that exist today each stop somewhere short of this:
 | Rockstor, OpenMediaVault | Full NAS web UI with btrfs support | NAS-only distributions; share-level rollback, not per-file |
 | Cockpit `storaged` | btrfs filesystem/subvolume creation | No snapshot browsing; multi-device btrfs unsupported |
 
-Nothing lets you open a browser, point at a path, and walk back through time.
-That is what this is.
+I found nothing that lets you pick a file in a browser and go back through its versions, so I
+wrote this.
 
 ## Installation
 
@@ -116,21 +115,18 @@ btrfs-timeline restore ~/notes.md --to /tmp/notes.old.md
 btrfs-timeline restore ~/notes.md --in-place
 ```
 
-Three properties matter here:
+How restoring works:
 
 - **Nothing is overwritten by default.** The restored file is written next to the
-  original as `notes.20260401T000008.md`. The worst failure mode for a history tool is
-  destroying the current content of a file while trying to get an old one back, so it is
-  excluded by default rather than guarded by a prompt. `--in-place` overwrites, and even
-  then the current content is kept as `notes.before-restore.<timestamp>.md` unless you
-  pass both `--no-backup` and `--force`.
-- **It is a reflink, not a copy.** Restoring uses the `FICLONE` ioctl, so it shares
-  extents with the snapshot: instant regardless of file size, and no extra space used.
-  If the destination is on another filesystem it falls back to a plain copy, and the
-  output says which one happened.
-- **Writes are atomic.** Content goes to a temporary file in the destination directory
-  and is moved into place with `rename(2)`, so an interrupted restore never leaves a
-  half-written file.
+  original, as `notes.20260401T000008.md` for example, so that getting an old version back
+  cannot cost you the current one. `--in-place` overwrites, and even then the current
+  content is kept as `notes.before-restore.<timestamp>.md` unless you pass both
+  `--no-backup` and `--force`.
+- **It is a reflink where possible.** The restored file shares its data with the snapshot,
+  so it takes no time and almost no space, whatever its size. If the destination is on
+  another filesystem it is a plain copy. The output says which one it was.
+- **An interrupted restore leaves no half-written file.** The content goes to a temporary
+  file in the same directory, which `rename(2)` then moves into place.
 
 ## Web UI
 
@@ -146,24 +142,15 @@ Each version can be previewed before you decide, and restored with one button. R
 always shows a dry run of exactly what it will write — and where the current content will
 be kept — before asking you to confirm.
 
-There is **one time axis, not a set of modes**. Everything the screen does is a
-combination of two things: a path, and a point in time.
-
 - Click a **directory** and you get its history too. Pick one of its versions and the
   listing on the left becomes what that directory held at that moment.
-- Files that were **deleted since** appear there, struck through. They are invisible in
-  the current filesystem, so this is the only way to reach them — and from there their
-  history and restore work exactly as they do for any other file.
-- The preview pane doubles as a **diff**: compare a version against the current file, or
-  against any other version, with the selector next to the toggle.
+- Files that were **deleted since** appear there, struck through. You can see their history
+  and restore them like any other file.
+- The preview can also show a **diff** against the current file, or against another version
+  chosen next to the toggle.
 
-No tabs were added for any of this. Adding one screen per feature would mean learning the
-same "look at the past" gesture three times over.
-
-Two settings sit in the page and are remembered per browser: the **language**, picked
-from the same catalogs the CLI uses, and whether to **show hidden files** — off by
-default, because a home directory is mostly dotfiles and the things you came for get
-buried in them.
+The page has two settings, remembered per browser: the language, and whether to show hidden
+files. Those are hidden by default, because home directories tend to be full of dotfiles.
 
 It listens on loopback only by default, and it deliberately refuses to listen on any
 other address without `--auth USER:PASSWORD` (also read from `BTRFS_TIMELINE_AUTH`),
@@ -172,8 +159,7 @@ overrides that if you really mean it. Restoring is a `POST` and is rejected when
 request carries a foreign `Origin`: basic auth alone would not stop another site from
 making your browser send the request for you.
 
-The server runs as you, so it can only read what you can read. It does not need root —
-that is the point of not using `btrfs subvolume list`.
+The server runs as you, so it can only read what you can read. It does not need root.
 
 ## Cockpit module
 
@@ -186,21 +172,19 @@ btrfs-timeline cockpit install --system   # into /usr/share/cockpit, for every u
 btrfs-timeline cockpit uninstall
 ```
 
-Reload Cockpit and look under Tools for **File history**. No restart, no service. The
-menu entry is translated from the same catalogs as everything else, so it follows the
-language Cockpit is being used in.
+Reload Cockpit and look under Tools for **File history**. Nothing has to be restarted, and no
+service is added. The menu entry follows the language of Cockpit.
 
-It is the same `index.html`, `app.js`, `i18n.js` and `style.css` — copied, not rewritten.
-The only file that differs is `transport.js`, which calls the CLI instead of an HTTP API:
+`index.html`, `app.js`, `i18n.js` and `style.css` are the same files as in the web UI. Only
+`transport.js` differs: it calls the CLI instead of an HTTP API.
 
 ```js
 cockpit.spawn([...COMMAND, 'history', path, '--json'])
 ```
 
-**It asks for no privilege escalation.** Browsing snapshots does not need root, and
-restoring writes as the logged-in user, so there is no reason to demand more. The tests
-run the real `app.js` through both transports and assert the two end up with the same
-screen.
+Browsing and restoring do not ask for administrative access: reading snapshots does not need
+root, and restoring writes as the logged-in user. The tests run the same `app.js` through both
+transports and check that the screens match.
 
 Because `cockpit.spawn` does not inherit your shell's `PATH`, `install` records the
 absolute path of the installation you ran it from. Run it again after you change how
@@ -214,25 +198,28 @@ btrfs-timeline devices --json
 ```
 
 What each filesystem is made of, which profile every kind of allocation uses, whether a
-device is missing, whether something is running, and the per-device error counters — the
-numbers that tell you a disk, a cable or a power supply is on its way out.
+device is missing, whether an operation is running, and the error counters of each device. If
+those go up, a disk, a cable or the power supply may be failing.
 
 ![The dashboard: which subvolume is mounted where, the devices with model and temperature, allocation by profile, and the command that was run to read it](https://raw.githubusercontent.com/akivajp/btrfs-timeline/main/docs/screenshots/screenshot-devices-en.png)
 
-**This does not need root.** It deliberately avoids `btrfs filesystem show`, which does:
-that command opens the raw block devices and fails with `Permission denied` for anyone
-else. Everything here comes from `/sys/fs/btrfs/` and `btrfs device stats --format json`,
-both readable as an ordinary user — the same reason browsing history needs no privileges.
+This does not need root: it only uses `/sys/fs/btrfs/` and `btrfs device stats --format json`,
+which ordinary users can read (`btrfs filesystem show` opens the block devices, so it is not
+used).
 
-Every command run on your behalf is printed with its result and how risky it was:
+The commands it runs are shown, along with their risk:
 
 ```
   ran: btrfs --format json device stats /  [safe]
 ```
 
-Operations declare their risk: **safe** changes nothing, **caution** changes state but can
-be interrupted or resumed, **dangerous** can lose data. Everything but the safe ones asks
-before it runs.
+There are three levels of risk. Everything but the safe operations asks before it runs.
+
+| Risk | Meaning |
+| --- | --- |
+| safe | changes nothing |
+| changes state | changes state, but can be interrupted or resumed |
+| dangerous | can lose data if it goes wrong |
 
 ## Maintenance
 
@@ -244,10 +231,10 @@ btrfs-timeline balance start /home --usage 20 --sudo
 
 Scrub reads every block, checks it against its checksum, and repairs what it can from
 another copy. Balance rewrites chunks to even allocation out across devices; `--usage 20`
-only touches chunks less than 20% full, which is the usual answer to fragmented free
-space and is far lighter than a full balance.
+only touches chunks less than 20% full, which is the usual remedy when many half-empty chunks
+leave no room, and is much faster than a full balance.
 
-**Nothing runs without showing you what it is and asking first:**
+Before it runs, you see the command and its risk, and are asked:
 
 ```
 $ btrfs-timeline scrub start /home
@@ -256,34 +243,27 @@ about to run: btrfs scrub start /home
 run it? [y/N]
 ```
 
-Operations declare a risk — **safe** changes nothing, **caution** changes state but can be
-interrupted or resumed, **dangerous** can lose data — and only safe ones skip the
-question. With no terminal to ask at, it refuses rather than assuming yes; pass `--yes`
-when you mean it.
+Where there is no terminal to ask at, such as in a script, it does not run; pass `--yes` if it
+should.
 
-These need root, and **it will not quietly escalate**. It tells you the exact command to
-run, including the `sudo` prefix, and only adds `sudo` itself when you pass `--sudo`. What
-it prints and what it runs are the same string, so the confirmation cannot be about a
-different command than the one that executes.
+These operations need root, but it does not raise its privileges by itself. It prints the
+command with `sudo` and stops, and only runs it through `sudo` if you pass `--sudo`. What runs is
+exactly the command you were shown.
 
-`scrub status` is attempted unprivileged and sometimes succeeds, but do not count on it:
-btrfs writes `/var/lib/btrfs/scrub.status.<uuid>` as root-only, so it reads fine until the
-first scrub has run and fails with `Permission denied` after that. It is not refused
-upfront, because the case where it works is real; when it fails you get the `sudo` command
-to retry with. `balance status` needs root outright.
+`scrub status` can be tried as an ordinary user, but often fails: btrfs writes
+`/var/lib/btrfs/scrub.status.<uuid>` readable by root only, so after the first scrub it is
+`Permission denied`. It then prints the command with `sudo`. `balance status` always needs root.
 
 ### In the browser
 
-`btrfs-timeline serve` has a second page for this, linked from the history screen.
-It shows the same information, marks devices with errors or missing devices so they are
-not buried, and reports the scrub state.
+The dashboard page of `btrfs-timeline serve`, linked from the history screen, shows the same
+information. It highlights devices that have errors or are missing, and shows the state of the
+scrub.
 
-**It is read-only, deliberately.** Scrub and balance need root, and this server runs as
-you; a button that always fails is worse than no button. Instead the page prints the
-command to run in a terminal, `sudo` prefix and risk included, exactly as the CLI would.
-Privileged actions belong in the Cockpit module, which has a channel for them.
+You cannot start a scrub or a balance from this page: they need root, and the server runs as
+you. It shows the command to run in a terminal instead, with `sudo` and the risk.
 
-### Devices
+### Adding, removing and replacing devices
 
 ```shell
 btrfs-timeline device add /dev/sdd --path /mnt --sudo
@@ -291,60 +271,48 @@ btrfs-timeline device remove /dev/sdc --path /mnt --sudo --confirm /dev/sdc
 btrfs-timeline device replace /dev/sdc /dev/sdd --path /mnt --sudo --confirm /dev/sdd
 ```
 
-These can lose a pool, so they are the only operations marked **dangerous**, and
-**`--yes` is not enough for them**. You confirm by typing the device itself — the same
-idea as typing a repository name to delete it. What that guards against is not changing
-your mind; it is naming the wrong disk and not noticing.
+`remove` and `replace` can lose the whole filesystem if they go wrong, so they are marked
+dangerous, and `--yes` is not enough to run them. You confirm by typing the name of the device,
+like typing the name of a repository to delete it on GitHub. This is to catch a wrong disk
+before it is too late.
 
-For `replace`, the name you type is the **target**: the device being overwritten. The
-source is retired and its contents are moved; the target loses everything it had. The
-thing at risk is what you should have to confirm.
+For `replace`, type the name of the new device, the one being overwritten: the contents of the
+old one are moved to it, and whatever it held before is lost.
 
-`add` is only **caution**, because btrfs refuses a device that already holds a filesystem
-and a typo is caught there. `--force` removes that check, and with it the operation
-becomes dangerous and asks for the name.
+`add` only changes state: btrfs refuses a device that already holds a filesystem, so a typo does
+not lose data. `--force` turns that check off, so with it the operation is dangerous and asks for
+the name.
 
-An operation declared dangerous cannot be built without a confirmation token at all —
-forgetting one is a `ValueError`, not a quietly weaker prompt.
+### What the dashboard shows
 
-Each filesystem shows which subvolume is mounted where — `/home` being `subvol=/@home`
-is the relationship btrfs hides and a flat list of paths does not convey — along with
-every device's model and temperature.
+For each filesystem, it shows which subvolume is mounted where (for example `/home` is
+`subvol=/@home`), and the model and temperature of each device.
 
-It does not print a device beside each mount. In btrfs every mount is served by every
-device, and the one in `mountinfo` merely records which node was named at mount time; as
-a column it makes every row show the same disk and reads as though that mount lived
-there. The relationship is stated once, and the allocation table says how many devices
-each profile spreads across. The per-device breakdown — which allocation sits on which disk, in what quantity —
-needs the chunk information, and that needs root. **The Cockpit module asks for it
-through Cockpit's own mechanism**: that one call uses `superuser: "try"`, so it appears
-when the session has administrative access and is simply absent when it does not.
-Nothing else in the module asks for privilege.
+It does not list a device beside each mount. In btrfs, the data of every mount is spread over all
+the devices; the one in `mountinfo` is only the one named when mounting, and showing it would
+look as if the mount were on that device alone. The allocation table says over how many devices
+each profile is spread.
 
-The standalone server does not show it, and offers `btrfs device usage` as a command
-instead. When the breakdown is missing, the dashboard says why, and the reason differs by
-front-end: Cockpit under restricted access points at the toggle in its own header — and reloads
-itself when you use it — while standalone points at the Cockpit module. "You lack the privilege" and "this route cannot
-do it" are different situations, and reading the same sentence for both helps nobody.
+Reading how much of each allocation is on each device needs root:
 
-Privileged *operations* — scrub, balance, device changes — are still run from a terminal
-in both. Only reading the breakdown elevates so far. Getting it there would mean either running a file-serving, file-writing web
-server as root, or inventing a privilege mechanism of our own. Neither is worth it for a
-breakdown of disk allocation, and Cockpit already solved this problem properly.
+- **Cockpit module**: shown if administrative access is turned on in Cockpit. If it is not, the
+  page points to the switch in Cockpit's header, and reloads itself once you use it. This is the
+  only thing for which the module uses administrative access.
+- **Standalone web UI**: not shown, because that would mean running a web server that reads and
+  writes files as root. It shows the `btrfs device usage` command, and mentions the Cockpit module.
+- **CLI**: `btrfs-timeline devices --usage --sudo` shows it.
 
-**Temperature comes from hwmon, unprivileged**, which the NVMe driver populates and the
-`drivetemp` module does for SATA. A device is flagged as too hot against **the limit it
-reports itself**, not a number chosen here: a threshold invented by this tool would
-eventually be wrong for somebody's disk, and a warning that is wrong stops being read.
+Scrub, balance and device changes cannot be started from either screen. Run them in a terminal.
 
-Wear, reallocated sectors and power-on hours are beyond sysfs — that is `smartctl`
-territory, and it needs root. The dashboard offers the command for any device that has
-recorded errors, rather than running it or asking for privileges it otherwise does not
-need.
+The temperature is read from hwmon without root: NVMe drives, and SATA drives if the `drivetemp`
+module is loaded. The warning for a hot device uses the limit the device itself reports.
+
+Wear, reallocated sectors and power-on hours need `smartctl` and root. For devices with recorded
+errors, the dashboard shows the `smartctl` command to run.
 
 ## Design
 
-The project is meant to ship in three forms, and they share one thing:
+It is meant to be used in three forms that share one core (the desktop GUI does not exist yet):
 
 ```
 btrfs_timeline/core/          Library: snapshot discovery, version history, restore
@@ -356,35 +324,31 @@ btrfs_timeline/web/static/    The screen: index.html + app.js + style.css
    `- desktop GUI      imports core, or calls the CLI
 ```
 
-A Cockpit module has **no server side** — it is static files plus a `manifest.json`, and
-it reaches the system by spawning processes from the browser. So the only shape a shared
-core can take is *a CLI that emits JSON*. Every subcommand here has `--json` for that
-reason; treat its output as a public API.
+A Cockpit module has no server side: it is static files plus a `manifest.json`, and reads the
+system by starting commands from the browser. That is why the shared core is a CLI that prints
+JSON. Every subcommand has `--json`, and its output is treated as a public API.
 
-The screen is built in the browser, not on the server. A Cockpit module has no server
-to render with, so anything baked into the HTML could not be reused there. Instead
-`app.js` imports its data from `transport.js`, and that one file is what each front-end
-swaps: `fetch('./api/history?…')` here, `cockpit.spawn` there. The rest of the UI — and
-the translations, which come from the same JSON catalogs the CLI uses — is shared.
+The screen is built in the browser rather than on the server, because the Cockpit module has no
+server to build it. `app.js` gets its data through `transport.js`, the only file that differs:
+the web UI uses `fetch('./api/history?…')`, Cockpit uses `cockpit.spawn`. The rest of the screen
+and the translations (the JSON catalogs of the CLI) are shared.
 
-Two decisions follow from measurements rather than taste:
+Two decisions came from trying things out:
 
-- **No `btrfs subvolume list`.** It requires root (`Operation not permitted` otherwise),
-  while the files inside snapshots are readable under ordinary permissions. Discovery is
-  done with `/proc/self/mountinfo` plus directory traversal, so **browsing history does
-  not need root**.
-- **Deduplication is mandatory.** btrfs is copy-on-write, so an unchanged file appears
-  once per snapshot. On the author's machine, 35 snapshots collapse to a single version.
-  Versions are merged by mtime and size, and the periods when a file did *not* exist are
-  preserved as their own entries — otherwise a deleted-then-recreated file looks
-  continuous.
+- **`btrfs subvolume list` is not used.** It needs root (`Operation not permitted` otherwise),
+  while the files inside snapshots can be read with ordinary permissions. Snapshots are found
+  through `/proc/self/mountinfo` and by walking directories, so browsing history does not need
+  root.
+- **Identical versions are merged.** An unchanged file appears once per snapshot (on the
+  author's machine, 35 snapshots became one version). Versions count as identical if their mtime
+  and size match. The times when a file did not exist are kept as entries of their own, so a file
+  that was deleted and created again does not look continuous.
 
 ## Translations
 
 Messages are translated at runtime from JSON catalogs in
-[`btrfs_timeline/locales/`](btrfs_timeline/locales/). `en.json` is the reference, and any
-key a catalog is missing falls back to English — so a partial translation is useful from
-its very first line.
+[`btrfs_timeline/locales/`](btrfs_timeline/locales/). `en.json` is the reference. Messages
+without a translation are shown in English, so a partial translation works too.
 
 ```shell
 btrfs-timeline history ~/notes.md --lang ja   # this invocation only
@@ -395,34 +359,26 @@ With neither, the language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, and fal
 to English; `LANG=C` means English. Only human-readable output is translated. `--json` is
 byte-identical in every language, because front-ends and scripts consume it.
 
-Nothing the screen shows is translated by the server. It receives message keys and
-their parameters and renders them from the catalog it already has, because the server's
-language is fixed at startup from the environment while the reader's is chosen in the
-page — and mixing the two shows up as one stray sentence in the wrong language.
+Messages in the web UI are translated in the browser, not by the server: the language of the
+server is set by its environment at startup, and may differ from the one chosen in the page.
 
 ### Adding a language
 
 Copy `en.json` to `<code>.json` — an ISO 639-1 code such as `de`, or a regional variant
 such as `pt_br`, which falls back to `pt` if that catalog exists — and translate the
-values, starting with `language.name`, which is how your language names *itself* (`日本語`,
-not `Japanese`): that string is what the web UI's language picker shows, so someone who
-reads only your language has to be able to find it. **No code changes are needed.** The
-new language is picked up automatically, both in the values `--lang` accepts and in the
-picker.
+values. `language.name` is the name of the language in that language (`日本語`, not `Japanese`);
+the language picker of the web UI shows it. No code changes are needed: `--lang` and the picker
+find the new catalog by themselves.
 
 The test suite (`pytest tests/test_i18n.py`) enforces two rules:
 
 - Every key from `en.json` is present, and nothing extra is.
-- Placeholder *names* match (`{path}`, `{index}`). Their order within a sentence is yours
-  to change — that is exactly why they are named rather than positional.
+- Placeholder names match (`{path}`, `{index}`). Their order within a sentence can change.
 
 Tables are aligned by terminal display width rather than character count, so East Asian
 full-width characters line up correctly.
 
-Why JSON and not gettext: `.po` files need a compilation step to `.mo`, and the web UI
-and Cockpit module render in the browser, where `.mo` is unusable. A single catalog
-format that both Python and JavaScript can read keeps the translations from being
-maintained twice.
+The catalogs are JSON rather than gettext so that Python and the browser can read the same files.
 
 ## Supported snapshot layouts
 
@@ -488,13 +444,10 @@ privileges.
 - Versions are compared by mtime and size, not by content hash. Hashing would mean
   reading every version of every file.
 - Restoring a whole directory is not supported yet — only individual files. You can see
-  what a directory held at any point and restore the files out of it one by one, but
-  there is no single "put this directory back". Restoring part of a tree silently would
-  be worse than refusing.
+  what a directory held at any point and restore the files in it one by one.
 - A directory's history comes from the directory's own mtime, which btrfs preserves. That
   changes when entries are added, removed or renamed — not when a file inside is edited.
-  So directory versions mark *what came and went*, which is the granularity you want for
-  finding something deleted; use the file's own history for edits.
+  For edits, look at the history of the file itself.
 - A restored file keeps the original's permissions and mtime, but not its owner:
   `chown` requires root, and this tool is meant to run unprivileged.
 - `devices` does not show how much of each device btrfs has allocated unless you ask for it
