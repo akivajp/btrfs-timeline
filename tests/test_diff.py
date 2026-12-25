@@ -124,3 +124,11 @@ def test_label_for_falls_back(tmp_path):
     assert diff.label_for(str(tmp_path / 'notes.md'), 'x') == 'notes.md'
     assert diff.label_for(None, 'missing') == 'missing'
     assert os.path.basename(diff.label_for('/a/b/c.txt', 'x')) == 'c.txt'
+
+
+def test_a_symlink_reads_as_its_target_path(tmp_path):
+    """リンクの先を開かない。絶対リンクだと、今の内容を過去の版と見せてしまう。"""
+    live = _write(tmp_path / 'live.txt', 'LIVE CONTENT')
+    link = tmp_path / 'link'
+    os.symlink(live, link)
+    assert diff.read_text(str(link)).text == live

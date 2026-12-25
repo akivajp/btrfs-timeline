@@ -183,7 +183,8 @@ def list_directory_at(path: str, snapshot, mount=None, show_hidden: bool = True,
     path = os.path.abspath(path)
     ensure_within(path, root)
 
-    snapshot_path = history_module.path_in_snapshot(snapshot, path, mount=mount)
+    snapshot_path = history_module.path_in_snapshot(
+        snapshot, path, mount=mount, root=root, follow_last=True)
     if not os.path.exists(snapshot_path):
         raise FileNotFoundError(i18n.translate(
             'error.not-in-snapshot', path=path, id=snapshot.id))

@@ -238,7 +238,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     def api_history():
         try:
             path = checked_path(bottle.request.query.get('path'))
-            versions = history_module.list_versions(path)
+            versions = history_module.list_versions(path, root=settings.root)
         except PermissionError as error:
             return fail(403, error)
         except LookupError as error:
@@ -256,7 +256,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         try:
             path = checked_path(bottle.request.query.get('path'))
             index = bottle.request.query.get('index')
-            versions = history_module.list_versions(path)
+            versions = history_module.list_versions(path, root=settings.root)
             number, version = _pick(versions, index)
         except PermissionError as error:
             return fail(403, error)
@@ -284,7 +284,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         """
         try:
             path = checked_path(bottle.request.query.get('path'))
-            versions = history_module.list_versions(path)
+            versions = history_module.list_versions(path, root=settings.root)
             before_index, before = _pick_any(versions, bottle.request.query.get('from'))
             after_index, after = _pick_any(versions, bottle.request.query.get('to'),
                                            default_live=True)
@@ -365,7 +365,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
 
         try:
             path = checked_path(payload.get('path'))
-            versions = history_module.list_versions(path)
+            versions = history_module.list_versions(path, root=settings.root)
             number, version = _pick(versions, payload.get('index'))
             # 書き込み先は **必ず realpath で解決してから** 決める。CLI も同じ。
             # シンボリックリンクのまま in_place で上書きすると、リンクそのものを

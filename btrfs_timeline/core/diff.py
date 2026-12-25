@@ -73,8 +73,14 @@ def read_text(path: Optional[str], limit: int = DEFAULT_LIMIT) -> Content:
     if not path:
         return Content(text='', binary=False, truncated=False, missing=True)
     try:
-        with open(path, 'rb') as handle:
-            chunk = handle.read(limit + 1)
+        if os.path.islink(path):
+            # リンクは辿らない。スナップショット内の絶対リンクを開くと、今の (あるいは
+            # 見せてはいけない場所の) 内容を過去の版として見せてしまう。
+            # git と同じく、リンク先の文字列をこの版の内容とする
+            chunk = os.fsencode(os.readlink(path))[:limit + 1]
+        else:
+            with open(path, 'rb') as handle:
+                chunk = handle.read(limit + 1)
     except OSError:
         return Content(text='', binary=False, truncated=False, missing=True)
 

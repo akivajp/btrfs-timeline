@@ -516,3 +516,36 @@ def test_scrub_status_is_readable_without_root(app, tree):
 
 def test_scrub_needs_a_path(app):
     assert app.get('/api/scrub', expect_errors=True).status_int == 400
+
+
+# --------------------------------------------------------------------------
+# スナップショット内のリンクを使った、閉じ込めの抜け道
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def escaping(tree, tmp_path_factory):
+    """過去の ``documents`` と ``notes.txt`` が、外を指すリンクだった状態。"""
+    outside = tmp_path_factory.mktemp('outside')
+    (outside / 'secret.txt').write_text('SECRET', encoding='utf-8')
+    past = tree / '.snapshots' / '1' / 'snapshot'
+    os.symlink(str(outside), past / 'documents')
+    (past / 'notes.txt').unlink()
+    os.symlink(str(outside / 'secret.txt'), past / 'notes.txt')
+    (tree / 'documents' / 'secret.txt').write_text('live', encoding='utf-8')
+    return make_app(tree)
+
+
+def test_a_past_link_cannot_be_used_to_read_outside_the_root(escaping, tree):
+    page = escaping.get('/api/preview', {'path': str(tree / 'notes.txt'), 'index': 1})
+    assert 'SECRET' not in page.text
+    page = escaping.get('/api/diff', {'path': str(tree / 'notes.txt'), 'from': 1})
+    assert 'SECRET' not in page.text
+    inner = str(tree / 'documents' / 'secret.txt')
+    assert escaping.get('/api/history', {'path': inner}).json['versions'][0]['exists'] is False
+
+
+def test_a_past_link_cannot_be_used_to_list_outside_the_root(escaping, tree):
+    page = escaping.get('/api/browse', {'path': str(tree / 'documents'), 'snapshot': '1'},
+                        expect_errors=True)
+    assert page.status_int == 404
+    assert 'secret.txt' not in page.text

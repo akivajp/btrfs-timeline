@@ -246,7 +246,10 @@ def _resolve_restore_source(target, args, mount, snapshot_list):
         snapshot = next((s for s in snapshot_list if s.id == args.snapshot), None)
         if snapshot is None:
             return None, None, _('error.snapshot-not-found', id=args.snapshot), None
-        source = history_module.path_in_snapshot(snapshot, target, mount=mount)
+        try:
+            source = history_module.path_in_snapshot(snapshot, target, mount=mount)
+        except FileNotFoundError as error:
+            return None, None, str(error), None
         return source, snapshot.taken_at, _(
             'restore.label.snapshot', id=snapshot.id,
             moment=_local(snapshot.taken_at)), None

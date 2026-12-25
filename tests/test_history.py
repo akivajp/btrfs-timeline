@@ -137,3 +137,35 @@ def test_live_can_be_excluded(tmp_path):
 
     versions = history.list_versions(str(target), include_live=False, mount=_make_mount(tmp_path))
     assert all(not v.is_live for v in versions)
+
+
+def _replace_directory_with_link(tmp_path, link_to):
+    """今はディレクトリである ``docs`` が、過去にはリンクだった状態を作る。"""
+    _add_snapshot(tmp_path, 1, '2026-01-01 00:00:00', {'other/a.txt': 'inside'})
+    os.symlink(link_to, tmp_path / '.snapshots' / '1' / 'snapshot' / 'docs')
+    (tmp_path / 'docs').mkdir()
+    (tmp_path / 'docs' / 'a.txt').write_text('LIVE', encoding='utf-8')
+    return str(tmp_path / 'docs' / 'a.txt')
+
+
+def test_a_parent_that_was_an_absolute_link_does_not_reach_live_content(tmp_path):
+    """途中のディレクトリが絶対リンクだった版を、今の内容で埋めない。"""
+    target = _replace_directory_with_link(tmp_path, str(tmp_path / 'docs'))
+    versions = history.list_versions(target, mount=_make_mount(tmp_path))
+    assert [(v.exists, v.is_live) for v in versions] == [(False, False), (True, True)]
+
+
+def test_a_parent_link_that_stays_inside_the_snapshot_is_followed(tmp_path):
+    """スナップショットの中で完結する相対リンクは、その時点の内容として正しい。"""
+    target = _replace_directory_with_link(tmp_path, 'other')
+    versions = history.list_versions(target, mount=_make_mount(tmp_path))
+    with open(versions[0].path, encoding='utf-8') as handle:
+        assert handle.read() == 'inside'
+
+
+def test_a_link_leaving_the_confinement_is_hidden(tmp_path):
+    """スナップショットの中に収まっていても、``root`` の外に当たる場所は見せない。"""
+    target = _replace_directory_with_link(tmp_path, 'other')
+    versions = history.list_versions(
+        target, mount=_make_mount(tmp_path), root=str(tmp_path / 'docs'))
+    assert versions[0].exists is False
