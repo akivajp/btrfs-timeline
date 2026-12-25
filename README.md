@@ -36,43 +36,6 @@ The tools that exist today each stop somewhere short of this:
 Nothing lets you open a browser, point at a path, and walk back through time.
 That is what this is.
 
-## Design
-
-The project is meant to ship in three forms, and they share one thing:
-
-```
-btrfs_timeline/core/          Library: snapshot discovery, version history, restore
-btrfs_timeline/cli.py         CLI with --json on every subcommand  <- the shared contract
-btrfs_timeline/web/static/    The screen: index.html + app.js + style.css
-                 transport.js   <- the only file a front-end replaces
-   |- standalone web   imports core directly (single process)
-   |- Cockpit module   cockpit.spawn([... , "--json"], {superuser: "require"})
-   `- desktop GUI      imports core, or calls the CLI
-```
-
-A Cockpit module has **no server side** — it is static files plus a `manifest.json`, and
-it reaches the system by spawning processes from the browser. So the only shape a shared
-core can take is *a CLI that emits JSON*. Every subcommand here has `--json` for that
-reason; treat its output as a public API.
-
-The screen is built in the browser, not on the server. A Cockpit module has no server
-to render with, so anything baked into the HTML could not be reused there. Instead
-`app.js` imports its data from `transport.js`, and that one file is what each front-end
-swaps: `fetch('./api/history?…')` here, `cockpit.spawn` there. The rest of the UI — and
-the translations, which come from the same JSON catalogs the CLI uses — is shared.
-
-Two decisions follow from measurements rather than taste:
-
-- **No `btrfs subvolume list`.** It requires root (`Operation not permitted` otherwise),
-  while the files inside snapshots are readable under ordinary permissions. Discovery is
-  done with `/proc/self/mountinfo` plus directory traversal, so **browsing history does
-  not need root**.
-- **Deduplication is mandatory.** btrfs is copy-on-write, so an unchanged file appears
-  once per snapshot. On the author's machine, 35 snapshots collapse to a single version.
-  Versions are merged by mtime and size, and the periods when a file did *not* exist are
-  preserved as their own entries — otherwise a deleted-then-recreated file looks
-  continuous.
-
 ## Installation
 
 ```shell
@@ -267,11 +230,9 @@ Every command run on your behalf is printed with its result and how risky it was
   ran: btrfs --format json device stats /  [safe]
 ```
 
-That disclosure is not decoration. Operations declare their risk — **safe** changes
-nothing, **caution** changes state but can be interrupted or undone, **dangerous** can
-lose data — and anything dangerous cannot run at all until it has been confirmed. The
-write operations land on this: scrub and balance next, then device add, remove and
-replace.
+Operations declare their risk: **safe** changes nothing, **caution** changes state but can
+be interrupted or resumed, **dangerous** can lose data. Everything but the safe ones asks
+before it runs.
 
 ## Maintenance
 
@@ -380,6 +341,43 @@ Wear, reallocated sectors and power-on hours are beyond sysfs — that is `smart
 territory, and it needs root. The dashboard offers the command for any device that has
 recorded errors, rather than running it or asking for privileges it otherwise does not
 need.
+
+## Design
+
+The project is meant to ship in three forms, and they share one thing:
+
+```
+btrfs_timeline/core/          Library: snapshot discovery, version history, restore
+btrfs_timeline/cli.py         CLI with --json on every subcommand  <- the shared contract
+btrfs_timeline/web/static/    The screen: index.html + app.js + style.css
+                 transport.js   <- the only file a front-end replaces
+   |- standalone web   imports core directly (single process)
+   |- Cockpit module   cockpit.spawn([... , "--json"], {superuser: "require"})
+   `- desktop GUI      imports core, or calls the CLI
+```
+
+A Cockpit module has **no server side** — it is static files plus a `manifest.json`, and
+it reaches the system by spawning processes from the browser. So the only shape a shared
+core can take is *a CLI that emits JSON*. Every subcommand here has `--json` for that
+reason; treat its output as a public API.
+
+The screen is built in the browser, not on the server. A Cockpit module has no server
+to render with, so anything baked into the HTML could not be reused there. Instead
+`app.js` imports its data from `transport.js`, and that one file is what each front-end
+swaps: `fetch('./api/history?…')` here, `cockpit.spawn` there. The rest of the UI — and
+the translations, which come from the same JSON catalogs the CLI uses — is shared.
+
+Two decisions follow from measurements rather than taste:
+
+- **No `btrfs subvolume list`.** It requires root (`Operation not permitted` otherwise),
+  while the files inside snapshots are readable under ordinary permissions. Discovery is
+  done with `/proc/self/mountinfo` plus directory traversal, so **browsing history does
+  not need root**.
+- **Deduplication is mandatory.** btrfs is copy-on-write, so an unchanged file appears
+  once per snapshot. On the author's machine, 35 snapshots collapse to a single version.
+  Versions are merged by mtime and size, and the periods when a file did *not* exist are
+  preserved as their own entries — otherwise a deleted-then-recreated file looks
+  continuous.
 
 ## Translations
 
@@ -499,9 +497,8 @@ privileges.
   finding something deleted; use the file's own history for edits.
 - A restored file keeps the original's permissions and mtime, but not its owner:
   `chown` requires root, and this tool is meant to run unprivileged.
-- `devices` does not show how much of each device btrfs has allocated. That needs the
-  chunk information, which is the one thing here that does require root, and it is not
-  worth asking for it to fill in a column.
+- `devices` does not show how much of each device btrfs has allocated unless you ask for it
+  with `devices --usage --sudo`: that needs the chunk information, which requires root.
 - btrfs RAID 5/6 is still not considered production-ready upstream; this tool does not
   change that.
 
