@@ -227,16 +227,27 @@ def _device_stats(mount_point: str):
     return by_devid, operation
 
 
+def _block_name(path: str) -> str:
+    """デバイスのパスから、sysfs が使うカーネル側の名前を得る。
+
+    LUKS や LVM の ``/dev/mapper/<名前>`` は ``/dev/dm-N`` へのリンクで、sysfs には
+    ``dm-N`` としてしか現れない。見た目の名前のまま突き合わせると、暗号化した
+    ファイルシステムではマウント先もデバイスも一切結び付かない。
+    """
+    return os.path.basename(os.path.realpath(path)) if path else ''
+
+
 def _device(base: str, devid: int, stats: dict) -> Device:
     devinfo = os.path.join(base, 'devinfo', str(devid))
     path = stats.get('path') or ''
     name = os.path.basename(path)
-    model, temperature, critical = _disk_info(name) if name else (None, None, None)
+    block = _block_name(path)
+    model, temperature, critical = _disk_info(block) if block else (None, None, None)
     return Device(
         devid=devid,
         name=name,
         path=path,
-        size=_device_size(name) if name else None,
+        size=_device_size(block) if block else None,
         missing=_read_int(os.path.join(devinfo, 'missing')) == 1,
         # 読めない場合は「書ける」と仮定しない。分からないことを困難側に倒す
         writeable=_read_int(os.path.join(devinfo, 'writeable')) == 1,
@@ -346,13 +357,11 @@ def discover(mount_list=None) -> List[Filesystem]:
 
         # devid とデバイス名の対応を取るために、マウント先が 1 つ要る
         names_in_sysfs = _device_names(base)
-        mount_points = sorted(
-            mount.mount_point for mount in mount_list
-            if os.path.basename(mount.device) in names_in_sysfs)
         own_mounts = sorted(
             (mount for mount in mount_list
-             if os.path.basename(mount.device) in names_in_sysfs),
+             if _block_name(mount.device) in names_in_sysfs),
             key=lambda m: m.mount_point)
+        mount_points = [mount.mount_point for mount in own_mounts]
         stats, operation = _device_stats(mount_points[0] if mount_points else '')
 
         devices = [_device(base, devid, stats.get(devid, {}))

@@ -391,3 +391,21 @@ def test_usage_uses_raw_numbers():
 def test_garbage_does_not_raise():
     assert devices.parse_device_usage('nonsense') == {}
     assert devices.parse_device_usage('') == {}
+
+
+def test_a_device_mapper_path_is_matched_by_its_kernel_name(sysfs, stats, tmp_path):
+    """LUKS や LVM では、マウント元が ``/dev/mapper/...`` というリンクになる。"""
+    (tmp_path / 'dev').mkdir()
+    (tmp_path / 'dev' / 'dm-0').write_text('')
+    mapper = tmp_path / 'dev' / 'luks-root'
+    os.symlink('dm-0', mapper)
+    os.makedirs(str(sysfs / 'devices' / 'dm-0'))
+    _write(os.path.join(devices.SYSFS_BLOCK, 'dm-0', 'size'), '2097152\n')
+    stats['device-stats'][0]['device'] = str(mapper)
+
+    mount = mounts.MountPoint(mount_point='/', fs_type='btrfs', device=str(mapper),
+                              subvol='/@', root='/@')
+    found = devices.discover([mount])[0]
+    assert found.mount_points == ['/']
+    assert found.devices[0].path == str(mapper)
+    assert found.devices[0].size == 2097152 * 512
