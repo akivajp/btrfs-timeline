@@ -416,6 +416,32 @@ def test_setuid_is_dropped_when_the_owner_changes(tmp_path, monkeypatch):
     assert os.stat(tmp_path / 'other-owner').st_mode & 0o7777 == 0o755
 
 
+@pytest.mark.parametrize('uid, expected', [(0, [(1234, 5678)]), (1000, [])])
+def test_the_owner_is_kept_only_as_root(tmp_path, monkeypatch, uid, expected):
+    """root で復元したファイルを root のものにしない。非特権では変えようとしない。"""
+    source = tmp_path / 'notes.txt'
+    source.write_text('old', encoding='utf-8')
+    (tmp_path / 'link').symlink_to('notes.txt')
+    original = os.lstat
+
+    def someone_elses(path, *args, **kwargs):
+        info = original(path, *args, **kwargs)
+        if str(path) not in (str(source), str(tmp_path / 'link')):
+            return info
+        fields = list(info)
+        fields[4:6] = [1234, 5678]
+        return os.stat_result(fields, {'st_atime_ns': 0, 'st_mtime_ns': 0})
+
+    changed = {'file': [], 'link': []}
+    monkeypatch.setattr(os, 'lstat', someone_elses)
+    monkeypatch.setattr(os, 'geteuid', lambda: uid)
+    monkeypatch.setattr(os, 'chown', lambda _file, *owner: changed['file'].append(owner))
+    monkeypatch.setattr(os, 'lchown', lambda _file, *owner: changed['link'].append(owner))
+    restore.clone_file(str(source), str(tmp_path / 'new.txt'))
+    restore.clone_file(str(tmp_path / 'link'), str(tmp_path / 'new-link'))
+    assert changed == {'file': expected, 'link': expected}
+
+
 def test_special_files_are_refused_while_planning(tmp_path):
     """FIFO を開くと止まり、ディレクトリは置き換えられない。予行の段階で断る。"""
     os.mkfifo(tmp_path / 'pipe')

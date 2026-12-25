@@ -159,18 +159,15 @@ def _temporary_path(destination: str) -> str:
         counter += 1
 
 
-def _clone_contents(source: str, temporary: str) -> str:
-    """通常ファイルの内容を ``temporary`` に複製し、使った方法を返す。
+def _clone_contents(source: str, descriptor: int) -> str:
+    """通常ファイルの内容を、開いてある空のファイルに複製し、使った方法を返す。
 
     まず ``FICLONE`` を試し、失敗した場合だけ通常のコピーに落とす。
     失敗の理由は様々 (別ファイルシステム=EXDEV、reflink 非対応=EOPNOTSUPP、
     カーネルが古い=EINVAL 等) だが、いずれも「コピーすれば達成できる」点では同じなので
     まとめて拾う。
     """
-    # 最初は本人だけが読める形で作る。パーミッションを移すのはコピーの後なので、
-    # 既定の 0644 で作ると、0600 のファイルがその間だけ他人から読めてしまう
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
-    with os.fdopen(descriptor, 'wb') as dst, open(source, 'rb') as src:
+    with os.fdopen(descriptor, 'wb', closefd=False) as dst, open(source, 'rb') as src:
         try:
             fcntl.ioctl(dst.fileno(), FICLONE, src.fileno())
             return 'reflink'
@@ -183,29 +180,41 @@ def _clone_contents(source: str, temporary: str) -> str:
             return 'copy'
 
 
-def _copy_metadata(source: str, temporary: str) -> None:
-    """パーミッションと mtime を復元元から引き継ぐ。
+def _copy_metadata(source: str, descriptor: int) -> None:
+    """パーミッションと mtime を、root なら所有者も、復元元から引き継ぐ。
 
     mtime を引き継ぐのは意図的である。復元後のライブファイルは
     「その版と同じ内容」なのだから、履歴上も同じ版として畳まれるのが正しい
     (この履歴ツールは mtime + size で版を判定している)。
 
-    所有者は引き継がない。``chown`` は root を要するうえ、
-    このツールは非特権で動かせることを前提にしているため。
+    所有者を変えるには root が必要なので、非特権では引き継がない (復元した人の
+    ものになる)。root のときに引き継がないと、``sudo`` で上書き復元した利用者の
+    ファイルが root のものになり、本人が書き込めなくなる。
 
     所有者が変わるときは setuid / setgid を落とす (``cp -p`` と同じ)。残すと、
-    root で復元したときに利用者のプログラムが **root の setuid** になってしまう。
+    利用者のプログラムが **復元した人の setuid** になってしまう。
+
+    パスではなく、作ったときから開いているファイルに対して行う。復元先の
+    ディレクトリは利用者のもので、root で動いている間に一時ファイルをリンクに
+    すり替えられると、無関係なファイルの所有者やパーミッションを変えてしまう。
     """
     info = os.lstat(source)
-    made = os.lstat(temporary)
+    if os.geteuid() == 0:
+        try:
+            # setuid が落ちるので、chmod より先に行う
+            os.chown(descriptor, info.st_uid, info.st_gid)
+        except OSError:
+            # コンテナの中や FAT など、変えられない場合は下で setuid を落とす
+            pass
+    made = os.stat(descriptor)
     mode = stat.S_IMODE(info.st_mode)
     if made.st_uid != info.st_uid:
         mode &= ~stat.S_ISUID
     if made.st_gid != info.st_gid:
         mode &= ~stat.S_ISGID
-    os.chmod(temporary, mode)
+    os.chmod(descriptor, mode)
     # 秒の浮動小数点を経由すると、ナノ秒の桁が落ちて元の mtime と一致しなくなる
-    os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
+    os.utime(descriptor, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
 def _sync_directory(path: str) -> None:
@@ -264,14 +273,22 @@ def clone_file(source: str, destination: str, overwrite: bool = True) -> str:
     try:
         if os.path.islink(source):
             os.symlink(os.readlink(source), temporary)
+            if os.geteuid() == 0:
+                info = os.lstat(source)
+                try:
+                    os.lchown(temporary, info.st_uid, info.st_gid)
+                except OSError:
+                    pass
             method = 'symlink'
         else:
             _require_regular(source)
-            method = _clone_contents(source, temporary)
-            # 元が読み取りを許さないパーミッションだと、移した後では開けない
-            descriptor = os.open(temporary, os.O_RDONLY | os.O_CLOEXEC)
+            # 最初は本人だけが読める形で作る。パーミッションを移すのはコピーの後なので、
+            # 既定の 0644 で作ると、0600 のファイルがその間だけ他人から読めてしまう
+            descriptor = os.open(
+                temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
             try:
-                _copy_metadata(source, temporary)
+                method = _clone_contents(source, descriptor)
+                _copy_metadata(source, descriptor)
                 # 置き換える前にディスクへ書き込ませる。空き不足や故障で書けない場合も、
                 # 今あるファイルを失う前にここで分かる
                 os.fsync(descriptor)
