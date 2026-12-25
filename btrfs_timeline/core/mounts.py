@@ -114,11 +114,16 @@ def btrfs_mounts(mounts: Optional[Iterable] = None) -> list:
 
 
 def find_containing_mount(target: str, mounts: Optional[Iterable] = None):
-    """``target`` を含む btrfs マウントのうち、最も深いものを返す。
+    """``target`` を保持しているマウントが btrfs なら、それを返す。
 
     ``/home/akiva/x`` が ``/`` と ``/home`` の両方に含まれる場合、
     実際にそのファイルを保持しているのは ``/home`` なので最長一致を選ぶ。
     該当が無ければ None。
+
+    比べる相手には btrfs 以外のマウントも含める。btrfs の下に ext4 や tmpfs を
+    マウントしている場合、その中のファイルを保持しているのは btrfs ではない。
+    btrfs だけを見て選ぶと、スナップショット側の空の (あるいはマウントで隠れた)
+    ディレクトリと突き合わせてしまい、別物を「過去の版」として扱うことになる。
 
     なお ``realpath`` でシンボリックリンクを解決してから判定している。
     dotfiles のようにリンクを張って運用している場合、利用者が見たいのは
@@ -128,12 +133,13 @@ def find_containing_mount(target: str, mounts: Optional[Iterable] = None):
     """
     target = os.path.realpath(target)
     best = None
-    for mount in btrfs_mounts(mounts):
+    for mount in (read_mounts() if mounts is None else mounts):
         mp = mount.mount_point
         if target == mp or target.startswith(mp.rstrip('/') + '/'):
-            if best is None or len(mp) > len(best.mount_point):
+            # 同じ場所に重ねてマウントされていれば、後に現れるものが見えている
+            if best is None or len(mp) >= len(best.mount_point):
                 best = mount
-    return best
+    return best if best is not None and best.fs_type == 'btrfs' else None
 
 
 def relative_to_mount(target: str, mount: MountPoint) -> str:

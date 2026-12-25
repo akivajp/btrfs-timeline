@@ -81,3 +81,18 @@ def test_non_utf8_mount_point_does_not_break_reading(tmp_path):
     parsed = mounts.read_mounts(str(path))
     assert len(parsed) == 6
     assert os.fsencode(parsed[0].mount_point) == b'/mnt/\xff'
+
+
+def test_a_file_on_another_filesystem_is_not_attributed_to_btrfs():
+    """btrfs の下にマウントされた別のファイルシステムの中身は、btrfs のものではない。"""
+    parsed = mounts.parse_mountinfo(
+        SAMPLE + '90 36 8:17 / /home/usb rw,relatime - ext4 /dev/sdb1 rw\n')
+    assert mounts.find_containing_mount('/home/usb/file.txt', parsed) is None
+    assert mounts.find_containing_mount('/home/usb2/file.txt', parsed).mount_point == '/home'
+
+
+def test_the_topmost_mount_wins_when_stacked():
+    """同じ場所に重ねたマウントでは、後から載せたほうが見えている。"""
+    parsed = mounts.parse_mountinfo(
+        SAMPLE + '91 36 0:50 / /home rw,relatime - tmpfs tmpfs rw\n')
+    assert mounts.find_containing_mount('/home/file.txt', parsed) is None
