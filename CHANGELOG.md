@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The web UI could restore a different version from the one chosen.** Version numbers
   shift when snapper deletes a snapshot while the page is open. The page now checks that
   the version is still the one it showed, and reloads the list if not.
+- **`serve` could not open anything whose path was not plain ASCII.** Folders and files with
+  Japanese names, for example, were listed but reported as missing when clicked. Names that
+  are not UTF-8 work too.
 - **Restoring failed for long file names** (about 80 Japanese characters), overwrote a file
   that had appeared since the plan was shown, and hung on a FIFO.
 - **The diff called different files identical** when they differed only in bytes that are

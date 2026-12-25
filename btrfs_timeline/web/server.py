@@ -102,6 +102,18 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
             content_type='application/json; charset=utf-8',
         )
 
+    def query(name: str) -> Optional[str]:
+        """クエリの値を、送られてきたバイト列のまま文字列にする。
+
+        bottle の ``query.get`` は **バイト列を latin-1 として読んだ文字列** を返す。
+        そのまま使うと、ASCII 以外のパスが全て化けて「存在しない」になる。
+        UTF-8 でないファイル名も指せるよう、OS のパスと同じ規則で読む。
+        """
+        value = bottle.request.query.get(name)
+        if value is None:
+            return None
+        return value.encode('latin-1').decode('utf-8', 'surrogateescape')
+
     def checked_path(raw: Optional[str]) -> str:
         """クエリで渡されたパスを検証して絶対パスにする。
 
@@ -189,11 +201,11 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         項目もそこに現れる (``exists_now`` が False)。現在の一覧だけを見ていても
         削除されたものには辿り着けないため、これが唯一の入口になる。
         """
-        snapshot_id = bottle.request.query.get('snapshot') or None
+        snapshot_id = query('snapshot') or None
         # 既定は「隠さない」(コアの既定に合わせる)。画面側は毎回明示して渡す
         show_hidden = bottle.request.query.get('show_hidden', '1') != '0'
         try:
-            path = checked_path(bottle.request.query.get('path'))
+            path = checked_path(query('path'))
             snapshot = None
             if snapshot_id:
                 mount = mounts_module.find_containing_mount(path)
@@ -227,7 +239,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     @app.route('/api/snapshots')
     def api_snapshots():
         try:
-            path = checked_path(bottle.request.query.get('path'))
+            path = checked_path(query('path'))
         except (PermissionError, ValueError) as error:
             return fail(403 if isinstance(error, PermissionError) else 400, error)
         mount = mounts_module.find_containing_mount(path)
@@ -245,7 +257,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     @app.route('/api/history')
     def api_history():
         try:
-            path = checked_path(bottle.request.query.get('path'))
+            path = checked_path(query('path'))
             versions = history_module.list_versions(path, root=settings.root)
         except PermissionError as error:
             return fail(403, error)
@@ -262,7 +274,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     def api_preview():
         """ある版の中身を返す。どれを戻すかは中身を見ないと決められない。"""
         try:
-            path = checked_path(bottle.request.query.get('path'))
+            path = checked_path(query('path'))
             index = bottle.request.query.get('index')
             versions = history_module.list_versions(path, root=settings.root)
             number, version = _pick(versions, index)
@@ -294,7 +306,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         戻す版を選ぶとき、知りたいのは中身そのものより **何が変わったか** である。
         """
         try:
-            path = checked_path(bottle.request.query.get('path'))
+            path = checked_path(query('path'))
             versions = history_module.list_versions(path, root=settings.root)
             before_index, before = _pick_any(versions, bottle.request.query.get('from'))
             after_index, after = _pick_any(versions, bottle.request.query.get('to'),
@@ -344,7 +356,7 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     @app.route('/api/scrub')
     def api_scrub():
         """scrub の状態。これだけは非特権で読めるので、画面に出せる。"""
-        path = bottle.request.query.get('path') or ''
+        path = query('path') or ''
         if not path:
             return fail(400, i18n.translate('error.path-required'))
         operation = maintenance_module.scrub_status_operation(path)

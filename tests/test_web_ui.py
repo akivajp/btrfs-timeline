@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+from urllib.parse import unquote_to_bytes
 
 import pytest
 
@@ -484,3 +485,26 @@ def test_what_is_restored_is_what_was_shown(tmp_path, flavour):
     assert result['preview']['status']['error'] is True
     assert result['preview']['hidden'] is True
     assert result['historyFails'] == {'text': 'no history here', 'error': True}
+
+
+def test_file_names_reach_the_server_as_they_are(tmp_path):
+    """画面が受け取った名前を、同じバイト列のまま URL に載せる。
+
+    UTF-8 でない名前は JSON の中では単独のサロゲートになっており、ブラウザの
+    URLSearchParams に任せると置換文字に変わって、押しても開けなかった。
+    """
+    names = [b'/a b+c&d=%.txt', '/日本語/😀.txt'.encode(), b'/\x93\xfa\x96{.txt']
+    as_module(tmp_path, 'transport.js')
+    script = tmp_path / 'check.mjs'
+    script.write_text(
+        "import { fetchHistory } from './transport.mjs';\n"
+        "const seen = [];\n"
+        "globalThis.fetch = async (url) => {\n"
+        "  seen.push(url); return { ok: true, json: async () => ({}) };\n"
+        "};\n"
+        "for (const name of %s) await fetchHistory(name);\n"
+        "console.log(JSON.stringify(seen));\n" % json.dumps([os.fsdecode(n) for n in names]),
+        encoding='utf-8')
+    done = subprocess.run([NODE, str(script)], capture_output=True, text=True, check=True)
+    sent = [url.split('path=', 1)[1] for url in json.loads(done.stdout)]
+    assert [unquote_to_bytes(value) for value in sent] == names

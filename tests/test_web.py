@@ -13,6 +13,7 @@
 import json
 import os
 import subprocess
+from urllib.parse import quote
 
 import pytest
 
@@ -185,6 +186,33 @@ def test_preview_truncates_large_versions(tree):
     data = app.get('/api/preview', {'path': str(tree / 'notes.txt'), 'index': 1}).json
     assert data['truncated'] is True
     assert data['text'] == 'firs'
+
+
+@pytest.mark.parametrize('name', ['日本語 メモ.txt'.encode(), b'\x93\xfa\x96{.txt', b'a+b&c%.txt'])
+def test_any_file_name_can_be_opened(tree, app, name):
+    """ASCII 以外の名前も、UTF-8 でない名前も、一覧から履歴まで辿れる。
+
+    クエリの値を bottle から受け取ったまま使うと、latin-1 として読んだ文字列に
+    なっていて、**日本語のパスが全て「存在しない」になっていた。**
+    """
+    directory = os.fsencode(tree) + '/資料'.encode()
+    past = os.fsencode(tree) + '/.snapshots/2/snapshot/資料'.encode()
+    for parent, content in ((directory, b'live!'), (past, b'old')):
+        os.mkdir(parent)
+        with open(parent + b'/' + name, 'wb') as handle:
+            handle.write(content)
+
+    listed = app.get('/api/browse?path=' + quote(directory)).json['entries']
+    path = os.fsencode(listed[0]['path'])
+    assert path == directory + b'/' + name
+    versions = app.get('/api/history?path=' + quote(path)).json['versions']
+    assert versions[-1]['size'] == 5
+    index = next(v['index'] for v in versions if v['exists'] and not v['is_live'])
+    shown = app.get('/api/preview?path={0}&index={1}'.format(quote(path), index)).json
+    assert shown['text'] == 'old'
+    done = app.post_json('/api/restore', {'path': listed[0]['path'], 'index': index}).json
+    with open(os.fsencode(done['destination']), 'rb') as handle:
+        assert handle.read() == b'old'
 
 
 # --------------------------------------------------------------------------

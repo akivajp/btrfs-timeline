@@ -25,12 +25,19 @@ async function request(url, options) {
 // 選ばれている言語。サーバーが訳す文 (エラーなど) をこの言語で返させる
 let language = null;
 
-const query = (path, extra) => {
-  const params = new URLSearchParams({
-    path, ...(extra || {}), ...(language ? { lang: language } : {}),
-  });
-  return params.toString();
-};
+// UTF-8 でない名前のバイトは、JSON の中で単独のサロゲート (\udcXX) になっている。
+// URLSearchParams はそれを置換文字に変えてしまい、押しても「存在しない」になるので、
+// 元のバイトの %XX に戻す。u フラグにより、絵文字などの正しい対には一致しない。
+const encode = (value) => String(value)
+  .split(/([\udc80-\udcff]+)/u)
+  .map((part, position) => (position % 2
+    ? [...part].map((ch) => `%${(ch.charCodeAt(0) - 0xdc00).toString(16)}`).join('')
+    : encodeURIComponent(part)))
+  .join('');
+
+const query = (path, extra) => Object.entries({
+  path, ...(extra || {}), ...(language ? { lang: language } : {}),
+}).map(([name, value]) => `${name}=${encode(value)}`).join('&');
 
 // lang を渡すと、その言語のカタログが返る (画面はこれで表示言語を切り替える)。
 // どちらの経路で動いているか。画面はこれを見て、できないことの理由を説明する。
