@@ -43,7 +43,12 @@ export const fakeBrowse = async (path, snapshot, showHidden) => ({
   ],
 });
 
-export const fakeHistory = async (path) => ({
+export const fakeHistory = async (path) => {
+  if (world.historyFails) throw new Error('no history here');
+  return historyOf(path);
+};
+
+const historyOf = (path) => ({
   target: path,
   versions: [
     version(1),
@@ -54,8 +59,14 @@ export const fakeHistory = async (path) => ({
   ],
 });
 
+// 立てると、スナップショットの増減で版番号がずれた状態になる
+export const world = { shifted: false, written: [], historyFails: false };
+
+const sourceOf = (index) =>
+  `/root/.snapshots/${Number(index) + (world.shifted ? 1 : 0)}/snapshot/notes.txt`;
+
 export const fakePreview = async (path, index) => ({
-  path, index: Number(index), size: 5, binary: false, truncated: false,
+  path: Number(index) === 2 ? path : sourceOf(index), index: Number(index), size: 5, binary: false, truncated: false,
   text: 'first\n',
 });
 
@@ -65,9 +76,10 @@ export const fakeDiff = async (path, from, to) => ({
   binary: false, truncated: false,
 });
 
-export const fakeRestore = async (payload) => ({
+export const fakeRestore = async (payload) => (payload.dry_run
+  || world.written.push(sourceOf(payload.index)), {
   target: payload.path, index: payload.index,
-  source: '/root/.snapshots/1/snapshot/notes.txt',
+  source: sourceOf(payload.index),
   destination: '/root/notes.20260101T000000.txt',
   in_place: Boolean(payload.in_place), backup: null, is_symlink: false, size: 5,
   method: payload.dry_run ? 'dry-run' : 'reflink', dry_run: Boolean(payload.dry_run),

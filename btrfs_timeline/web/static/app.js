@@ -271,7 +271,7 @@ const renderVersions = () => {
           button.type = 'button';
           button.className = 'danger';
           button.textContent = t('web.restore');
-          button.addEventListener('click', () => askRestore(target, version.index));
+          button.addEventListener('click', () => askRestore(target, version));
           actions.append(button);
         }
       }
@@ -293,10 +293,19 @@ const loadHistory = async (path, isDirectory) => {
 };
 
 const openFile = async (path) => {
-  await loadHistory(path, false);
-  // 選択状態を反映するため一覧を描き直す (時点は変えない)
+  // 選択状態を反映するため一覧も描き直す (時点は変えない)。
+  // 履歴は後に読む。先に読むと、失敗の理由が一覧の取得で消えてしまう
   const data = await run(() => listing(directory, moment ? moment.id : null));
+  await loadHistory(path, false);
   if (data) renderEntries(data.entries);
+};
+
+// 版番号は古い順に振られるので、スナップショットの自動削除や追加でずれる。
+// 画面を開いたままにしていると、同じ番号が別の版を指すようになる。
+// 一覧に出した実体と違うものが返ってきたら、続けずに一覧を読み直す。
+const reloadChangedHistory = async () => {
+  await loadHistory(target, targetIsDirectory);
+  setStatus(t('web.history-changed'), true);
 };
 
 // ---------------------------------------------------------------------------
@@ -352,8 +361,13 @@ const refreshPreview = async () => {
     return;
   }
 
+  const shown = versions.find((version) => version.index === selectedVersion);
   const data = await run(() => fetchPreview(target, selectedVersion));
   if (!data) return;
+  if (shown && data.path !== shown.path) {
+    await reloadChangedHistory();
+    return;
+  }
   const notes = [];
   if (data.binary) notes.push(t('web.preview.binary'));
   if (data.truncated) notes.push(t('web.preview.truncated'));
@@ -385,11 +399,17 @@ const describePlan = (plan) => {
 
 // 実行前に必ず dry-run で計画を取り、どこに何を書くのかを見せてから確認を取る。
 // 「押したら終わっていた」を避けるための一手間。
-const askRestore = async (path, index) => {
+const askRestore = async (path, version) => {
+  const { index } = version;
   const inPlace = el('in-place').checked;
   const plan = await run(() => restore({ path, index, in_place: inPlace, dry_run: true }));
   if (!plan) return;
-  pendingRestore = { path, index };
+  if (plan.source !== version.path) {
+    await reloadChangedHistory();
+    return;
+  }
+  // 上書きするかどうかも、見せた計画のとおりに固定する
+  pendingRestore = { path, index, inPlace, source: plan.source };
   el('restore-title').textContent = t('web.restore.title', { index });
   describePlan(plan);
   const warning = el('restore-warning');
@@ -400,16 +420,22 @@ const askRestore = async (path, index) => {
 
 const confirmRestore = async () => {
   if (!pendingRestore) return;
-  const { path, index } = pendingRestore;
+  const { path, index, inPlace, source } = pendingRestore;
   pendingRestore = null;
-  const result = await run(() => restore({
-    path, index, in_place: el('in-place').checked, dry_run: false,
-  }));
+  // 確認の画面を開いている間にも番号はずれうる。書く直前にもう一度確かめる
+  const plan = await run(() => restore({ path, index, in_place: inPlace, dry_run: true }));
+  if (!plan) return;
+  if (plan.source !== source) {
+    await reloadChangedHistory();
+    return;
+  }
+  const result = await run(() => restore({ path, index, in_place: inPlace, dry_run: false }));
   if (!result) return;
+  await openFile(path);
+  // 読み直しが status 行を消すので、結果は最後に出す
   setStatus(t('web.restore.done', {
     destination: result.destination, method: result.method,
   }));
-  openFile(path);
 };
 
 // ---------------------------------------------------------------------------

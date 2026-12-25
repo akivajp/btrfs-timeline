@@ -133,7 +133,8 @@ def _stage(tmp_path, flavour):
     """
     for name in ('app.js', 'devices.js', 'i18n.js', 'pages.js'):
         as_module(tmp_path, name)
-    for name in ('drive.mjs', 'drive-devices.mjs', 'dom.mjs', 'fake-data.mjs'):
+    for name in ('drive.mjs', 'drive-devices.mjs', 'drive-restore.mjs', 'dom.mjs',
+                 'fake-data.mjs'):
         _copy(os.path.join(FIXTURES, name), tmp_path / name)
 
     if flavour == 'cockpit':
@@ -460,3 +461,26 @@ def test_an_english_screen_stays_english(dashboard, dashboard_cockpit):
 def test_the_summary_is_translated_on_the_screen(dashboard):
     """訳はカタログの英語と一致する (サーバーの言語ではなく)。"""
     assert 'read the error counters of the devices under' in dashboard['rendered']
+
+
+# --------------------------------------------------------------------------
+# 復元の操作
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize('flavour', ['web', 'cockpit'])
+def test_what_is_restored_is_what_was_shown(tmp_path, flavour):
+    """版番号がずれても、画面に出したものと違う版を書かない。
+
+    番号は古い順に振るので、snapper の自動削除が 1 つ走るだけで全部ずれる。
+    """
+    result = _drive(tmp_path, flavour, 'drive-restore.mjs')
+    assert result['normal']['written'] == ['/root/.snapshots/1/snapshot/notes.txt']
+    # 完了の知らせが、直後の読み直しで消えない
+    assert '/root/notes.20260101T000000.txt' in result['normal']['status']['text']
+
+    for step in ('beforeDialog', 'duringDialog'):
+        assert result[step]['written'] == []
+        assert result[step]['status']['error'] is True
+    assert result['preview']['status']['error'] is True
+    assert result['preview']['hidden'] is True
+    assert result['historyFails'] == {'text': 'no history here', 'error': True}

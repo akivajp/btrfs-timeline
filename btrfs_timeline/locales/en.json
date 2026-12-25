@@ -222,6 +222,7 @@
   "web.preview.title": "Version #{index}",
   "web.preview.binary": "This version is binary, so it is not shown.",
   "web.preview.truncated": "Only the beginning is shown.",
+  "web.history-changed": "The snapshots changed while this page was open, so the version numbers no longer match. The list has been reloaded; please choose again.",
   "web.restore.title": "Restore version #{index}?",
   "web.restore.source": "From",
   "web.restore.destination": "To",

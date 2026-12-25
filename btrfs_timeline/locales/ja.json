@@ -222,6 +222,7 @@
   "web.preview.title": "版 #{index}",
   "web.preview.binary": "この版はバイナリのため表示しません。",
   "web.preview.truncated": "冒頭のみを表示しています。",
+  "web.history-changed": "この画面を開いている間にスナップショットが増減し、版の番号がずれました。一覧を読み直したので、もう一度選んでください。",
   "web.restore.title": "版 #{index} を復元しますか？",
   "web.restore.source": "復元元",
   "web.restore.destination": "復元先",
