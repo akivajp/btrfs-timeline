@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restoring as root keeps the owner and the group of the original, also for the copy saved
+  before overwriting. The files used to end up owned by root, so their owner could no longer
+  edit them.
 - `devices --usage` printed nothing about the devices unless `--json` was given. It now shows
   what sits on each device, or says that this needs root and how to ask for it.
 - **The web UI could restore a different version from the one chosen.** Version numbers
