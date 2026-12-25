@@ -152,6 +152,10 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
         """
         response = bottle.static_file(name, root=STATIC_DIRECTORY)
         response.set_header('Cache-Control', 'no-cache')
+        # 別のサイトがこの画面を透明な枠に重ね、復元ボタンを押させるのを防ぐ。
+        # 同じオリジンの枠は許す。新旧どちらのブラウザにも効くよう両方を付ける
+        response.set_header('Content-Security-Policy', "frame-ancestors 'self'")
+        response.set_header('X-Frame-Options', 'SAMEORIGIN')
         return response
 
     @app.route('/')

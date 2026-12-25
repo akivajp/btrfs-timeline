@@ -111,6 +111,14 @@ def test_assets_must_be_revalidated(app):
         assert app.get(asset).headers.get('Cache-Control') == 'no-cache', asset
 
 
+@pytest.mark.parametrize('page', ['/', '/index.html', '/devices.html', '/static/index.html'])
+def test_other_sites_cannot_frame_the_pages(app, page):
+    """透明な枠に重ねて復元ボタンを押させる手口 (クリックジャッキング) を防ぐ。"""
+    headers = app.get(page).headers
+    assert headers['X-Frame-Options'] == 'SAMEORIGIN'
+    assert headers['Content-Security-Policy'] == "frame-ancestors 'self'"
+
+
 def test_config_carries_the_translation_catalog(app):
     """ブラウザは CLI と同じカタログを引く。JSON カタログにした理由そのもの。"""
     data = app.get('/api/config?lang=ja').json

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it were old. Such versions now count as missing.
 - A restored file could be read by other users while it was being copied, even if the
   original was private. A restore that changes the owner no longer keeps setuid or setgid.
+- Pages of `serve` can no longer be framed by other sites, which could trick someone into
+  pressing the restore button.
 
 ### Fixed
 
