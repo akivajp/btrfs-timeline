@@ -84,11 +84,14 @@ main {
 }
 
 @media (max-width: 800px) {
-  main { grid-template-columns: 1fr; }
+  /* 長いパスで画面の外まで広がらないように、列の最小の幅を 0 にする */
+  main { grid-template-columns: minmax(0, 1fr); }
+  /* 表は折り返さないので、画面ごとではなく、その欄の中で横に送る */
+  #timeline, .filesystem { overflow-x: auto; }
 }
 
 #breadcrumbs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
-.crumb { padding: 0.1rem 0.4rem; font-size: 0.85rem; }
+.crumb { padding: 0.1rem 0.4rem; font-size: 0.85rem; max-width: 100%; overflow-wrap: anywhere; text-align: start; }
 
 #entries {
   list-style: none;

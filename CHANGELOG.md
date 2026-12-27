@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command and the confirmation go to standard error then.
 - A missing device name, a port in use, `| head`, and malformed requests are reported
   instead of ending in a traceback.
+- The web pages fit a phone screen: long paths wrap, and the tables scroll inside their own box.
+
 
 ## [0.8.4] - 2026-09-23
 
