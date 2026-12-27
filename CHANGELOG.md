@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Security
 
 - **`serve --root` could be left through an old symlink.** Where a directory or file of
@@ -400,6 +402,7 @@ release contains.
 - Terminal tables are padded by display width, so East Asian full-width characters line
   up.
 
+[0.9.0]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.9.0
 [0.8.4]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.4
 [0.8.3]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.3
 [0.8.2]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.2
