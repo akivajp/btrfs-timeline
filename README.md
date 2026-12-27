@@ -448,8 +448,9 @@ privileges.
 - A directory's history comes from the directory's own mtime, which btrfs preserves. That
   changes when entries are added, removed or renamed — not when a file inside is edited.
   For edits, look at the history of the file itself.
-- A restored file keeps the original's permissions and mtime, but not its owner:
-  `chown` requires root, and this tool is meant to run unprivileged.
+- A restored file keeps the original's permissions and mtime. Its owner is kept only when you
+  restore as root; otherwise the file belongs to you, since `chown` requires root. ACLs and
+  extended attributes are not kept.
 - `devices` does not show how much of each device btrfs has allocated unless you ask for it
   with `devices --usage --sudo`: that needs the chunk information, which requires root.
 - btrfs RAID 5/6 is still not considered production-ready upstream; this tool does not
