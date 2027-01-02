@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-03
+
+### Security
+
+- **Without `--auth`, a website could read and restore your files through your browser** by
+  pointing its own domain name at your machine (DNS rebinding). See "Changed".
+
+### Changed
+
+- **`serve` without `--auth` answers 403 when opened under an unknown domain name**, such as
+  that of a reverse proxy. To open it under that name as before, add
+  `--allowed-host NAME`, or set `--auth`. IP addresses, names without a dot, `.local`,
+  `.lan`, `.home`, `.corp`, `.internal`, `.home.arpa`, `.localhost`, `.test` and `.ts.net`
+  keep working without it. The Cockpit module is not affected.
+
+### Added
+
+- **`serve --trust-tailscale` does not ask for a password on connections through Tailscale.**
+  With `--auth`, all other connections still need the password; without it, they are refused.
+  Only direct connections from another device in your tailnet count, not `tailscale serve`,
+  Funnel or a reverse proxy on the same machine. Every device in the tailnet gets in, including
+  those of people you shared the machine with, so limit them with Tailscale ACLs.
+
 ## [0.9.1] - 2027-01-03
 
 ### Fixed
@@ -410,6 +433,7 @@ release contains.
 - Terminal tables are padded by display width, so East Asian full-width characters line
   up.
 
+[0.10.0]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.10.0
 [0.9.1]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.9.1
 [0.9.0]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.9.0
 [0.8.4]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.4

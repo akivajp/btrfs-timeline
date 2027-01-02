@@ -1052,6 +1052,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         host=args.host, port=args.port, root=args.root,
         read_only=args.read_only, auth=args.auth or os.environ.get('BTRFS_TIMELINE_AUTH'),
         allow_no_auth=args.allow_no_auth, debug=args.debug,
+        allowed_hosts=args.allowed_host, trust_tailscale=args.trust_tailscale,
     )
 
 
@@ -1254,6 +1255,10 @@ def build_parser() -> argparse.ArgumentParser:
                               help=_('serve.option.auth'))
     serve_parser.add_argument('--allow-no-auth', action='store_true',
                               help=_('serve.option.allow-no-auth'))
+    serve_parser.add_argument('--trust-tailscale', action='store_true',
+                              help=_('serve.option.trust-tailscale'))
+    serve_parser.add_argument('--allowed-host', metavar='NAME', action='append', default=[],
+                              help=_('serve.option.allowed-host'))
     serve_parser.add_argument('--debug', action='store_true', help=_('serve.option.debug'))
     _add_language_option(serve_parser)
     serve_parser.set_defaults(func=cmd_serve)

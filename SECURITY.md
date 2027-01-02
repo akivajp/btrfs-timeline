@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.9.x | Yes |
-| < 0.9 | No — upgrade |
+| 0.10.x | Yes |
+| < 0.10 | No — upgrade |
 
 ## Reporting a vulnerability
 
@@ -35,6 +35,26 @@ Design assumptions:
 - **Basic auth alone does not stop another site** from making your browser send a
   request, because the browser attaches the credentials itself. Restoring is a `POST`
   and is rejected when the request carries a foreign `Origin`.
+- **Without a password, unknown domain names in `Host` are refused**, because a website can
+  point its own name at your machine and then counts as the same origin (DNS rebinding).
+  Names an attacker cannot aim at an address of their choice are accepted: IP addresses,
+  names without a dot, local-only suffixes and `.ts.net`; others need `--allowed-host`.
+  With `--auth` there is no check, since the browser does not send the password to another
+  domain name. Someone who controls the DNS of the network you are on can still make up a
+  local name; use `--auth` there.
+- **`--trust-tailscale` trusts the whole tailnet, and is off by default.** Every device that
+  Tailscale lets through to the port, including those of people you shared this machine with,
+  gets in without a password; the limits are your Tailscale ACLs. A connection counts only if
+  both ends have Tailscale addresses, the receiving one belongs to a `tailscale*` interface of
+  this machine (carriers use 100.64.0.0/10 too), the route back to the sender goes through
+  that interface, and it does not come from this machine itself. The route matters because
+  Linux also accepts packets for the Tailscale address on other interfaces: a neighbour on
+  the LAN could pick a sender address from the Tailscale range. If it picks one that belongs
+  to your tailnet, the replies go to Tailscale and the connection is never established.
+  `tailscale serve`, Funnel and reverse proxies on this machine do not count, as they hide
+  who is connecting; a proxy on another device of the tailnet cannot be told apart from that
+  device. Headers such as `X-Forwarded-For` are ignored. The `Host` and `Origin` checks
+  apply to these requests. Without `--auth`, all other connections are refused.
 - **`--root` is a confinement, not a sandbox.** It is compared with `realpath`, so a
   symlink inside it cannot be used to read outside it, but it does not defend against a
   local user who can already read those files by other means. `--read-only` disables

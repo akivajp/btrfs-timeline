@@ -20,7 +20,7 @@ import os
 import subprocess
 import sys
 import urllib.parse
-from typing import Optional
+from typing import Iterable, Optional
 
 from .. import i18n
 from ..cli import (config_payload, entry_to_dict, filesystem_to_dict,
@@ -34,7 +34,9 @@ from ..core import history as history_module
 from ..core import mounts as mounts_module
 from ..core import restore as restore_module
 from ..core import snapshots as snapshots_module
-from .auth import Credentials, is_same_origin, make_auth_plugin
+from .auth import (Credentials, can_receive_tailscale, is_same_origin, is_trusted_host,
+                   is_via_tailscale, make_auth_plugin, own_tailscale_addresses,
+                   parse_host_name)
 
 logger = logging.getLogger(__name__)
 
@@ -48,22 +50,36 @@ DEFAULT_PORT = 8088
 #: 送ってもメモリを食うだけで役に立たない。
 DEFAULT_PREVIEW_LIMIT = 256 * 1024
 
+#: 接続を受けた側のアドレスを入れる WSGI 環境変数の名前。ヘッダーから来る値には必ず
+#: ``HTTP_`` が付くので、リクエストを送る側からは書き換えられない。
+LOCAL_ADDRESS_KEY = 'btrfs_timeline.local_address'
+
 
 class Settings:
     """サーバーの動作設定。"""
 
     def __init__(self, root: Optional[str] = None, read_only: bool = False,
-                 preview_limit: int = DEFAULT_PREVIEW_LIMIT) -> None:
+                 preview_limit: int = DEFAULT_PREVIEW_LIMIT,
+                 allowed_hosts: Iterable[str] = (),
+                 trust_tailscale: bool = False) -> None:
         """設定を初期化する。
 
         Args:
             root: 閲覧を許すディレクトリ。None なら制限しない。
             read_only: True なら復元 API を無効にする。
             preview_limit: プレビューで読み出す最大バイト数。
+            allowed_hosts: ``Host`` として追加で受け付ける名前。
+            trust_tailscale: True なら Tailscale 経由の接続に認証を求めない。
+                認証が設定されていなければ、それ以外の接続は全て断る。
+
+        Raises:
+            ValueError: ``allowed_hosts`` にホスト名として読めないものがある。
         """
         self.root = os.path.realpath(root) if root else None
         self.read_only = read_only
         self.preview_limit = preview_limit
+        self.allowed_hosts = tuple(parse_host_name(name) for name in allowed_hosts)
+        self.trust_tailscale = trust_tailscale
 
 
 def create_app(settings: Settings, credentials: Optional[Credentials] = None):
@@ -75,7 +91,24 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
     import bottle
 
     app = bottle.Bottle()
-    app.install(make_auth_plugin(credentials, bottle))
+
+    def via_tailscale() -> bool:
+        """認証を省いてよい接続かを、ソケットのアドレスだけで判定する。
+
+        ``bottle.request.remote_addr`` は ``X-Forwarded-For`` を優先するので使わない。
+        """
+        environ = bottle.request.environ
+        return settings.trust_tailscale and is_via_tailscale(
+            environ.get('REMOTE_ADDR'), environ.get(LOCAL_ADDRESS_KEY))
+
+    def known_host() -> bool:
+        """DNS リバインディングでは現れないホスト名で届いたか。"""
+        return is_trusted_host(bottle.request.get_header('Host'), settings.allowed_hosts)
+
+    # 知らないホスト名で届いたら、Tailscale 経由でも認証を省かない。断らずに認証へ
+    # 回すので、独自のドメイン名で開いている人も、今までどおりパスワードで入れる
+    app.install(make_auth_plugin(credentials, bottle,
+                                 skip=lambda: via_tailscale() and known_host()))
 
     def language_plugin(callback):
         """要求に付いてきた言語で応答する。
@@ -102,6 +135,31 @@ def create_app(settings: Settings, credentials: Optional[Credentials] = None):
             body=json.dumps({'error': str(message)}),
             content_type='application/json; charset=utf-8',
         )
+
+    @app.hook('before_request')
+    def check_access() -> None:
+        """認証が無いときに、受け付けてよいリクエストかを確かめる。
+
+        知らないドメイン名で届いたものは断る (DNS リバインディング対策)。
+        ``trust_tailscale`` なら、Tailscale 経由でないものも断る。
+
+        認証があれば確認しない。ブラウザは資格情報を別のドメイン名へ送らないので、
+        攻撃者のページからのリクエストは認証で止まる。
+        """
+        if credentials is not None:
+            return
+        if settings.trust_tailscale and not via_tailscale():
+            message = i18n.translate('error.tailscale-only')
+        elif not known_host():
+            message = i18n.translate('error.unknown-host',
+                                     host=bottle.request.get_header('Host'))
+        else:
+            return
+        if bottle.request.path.startswith('/api/'):
+            raise fail(403, message)
+        # 画面を開こうとした人がそのまま読めるよう、JSON にしない
+        raise bottle.HTTPResponse(status=403, body=message + '\n',
+                                  content_type='text/plain; charset=utf-8')
 
     def query(name: str) -> Optional[str]:
         """クエリの値を、送られてきたバイト列のまま文字列にする。
@@ -514,10 +572,36 @@ def is_loopback(host: str) -> bool:
         return host == 'localhost'
 
 
+def _handler_class(quiet: bool):
+    """接続を受けた側のアドレスも WSGI に渡すリクエストハンドラーを作る。
+
+    WSGI の標準の環境変数には接続元しか無い。``0.0.0.0`` で待ち受けていると、
+    どのアドレスで受けたかはソケットに聞くしかない。
+    """
+    from wsgiref.simple_server import WSGIRequestHandler
+
+    class Handler(WSGIRequestHandler):
+        def get_environ(self):
+            environ = super().get_environ()
+            environ[LOCAL_ADDRESS_KEY] = self.connection.getsockname()[0]
+            return environ
+
+        # 以下の2つは、差し替える前の bottle のハンドラーと同じ動作
+        def address_string(self):
+            return self.client_address[0]  # 名前の逆引きをしない
+
+        def log_request(self, *args, **kwargs):
+            if not quiet:
+                super().log_request(*args, **kwargs)
+
+    return Handler
+
+
 def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
           root: Optional[str] = None, read_only: bool = False,
           auth: Optional[str] = None, allow_no_auth: bool = False,
-          debug: bool = False) -> int:
+          debug: bool = False, allowed_hosts: Iterable[str] = (),
+          trust_tailscale: bool = False) -> int:
     """サーバーを起動する。戻り値は終了コード。"""
     try:
         import bottle  # noqa: F401
@@ -535,13 +619,40 @@ def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
 
     # 認証なしで外部に公開すると、到達できる誰もがファイルの中身を読め、
     # さらに復元 (= 書き込み) まで行えてしまう
+    notices = []
+    if trust_tailscale and (is_loopback(host) or not can_receive_tailscale(host)):
+        # Tailscale からの接続は、ループバックや LAN のアドレスには届かない
+        notices.append(i18n.translate('serve.trust-tailscale-unused', host=host))
+        trust_tailscale = False
     if credentials is None and not is_loopback(host):
-        if not allow_no_auth:
+        if allow_no_auth:
+            # 全員に認証なしを許す指定なので、Tailscale かどうかで分ける意味が無い
+            notices.append(i18n.translate('serve.no-auth-warning', host=host))
+            trust_tailscale = False
+        elif not trust_tailscale:
+            for notice in notices:
+                print(notice)
             print(i18n.translate('serve.auth-required', host=host))
             return 2
-        print(i18n.translate('serve.no-auth-warning', host=host))
+    if trust_tailscale:
+        notices.append(i18n.translate('serve.trust-tailscale'))
+        notices.append(i18n.translate(
+            'serve.tailscale-others-refused' if credentials is None
+            else 'serve.tailscale-others-auth'))
+        if not own_tailscale_addresses():
+            notices.append(i18n.translate('serve.no-tailscale-interface'))
+    for notice in notices:
+        print(notice, flush=True)
 
-    settings = Settings(root=root, read_only=read_only)
+    try:
+        settings = Settings(root=root, read_only=read_only, allowed_hosts=allowed_hosts,
+                            trust_tailscale=trust_tailscale)
+    except ValueError as error:
+        print(i18n.translate('error.prefix', message=i18n.translate(
+            'error.not-a-host-name', value=error)))
+        return 2
+    # 待ち受けに指定された名前は、その名前で開くためのものなので許す
+    settings.allowed_hosts += (host.lower().rstrip('.'),)
     app = create_app(settings, credentials)
 
     # flush を明示する。この直後に bottle.run へ入って戻らないため、
@@ -554,8 +665,9 @@ def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
         print(i18n.translate('serve.read-only'), flush=True)
 
     import bottle
+    options = {'handler_class': _handler_class(quiet=not debug)} if trust_tailscale else {}
     try:
-        bottle.run(app=app, host=host, port=port, debug=debug, quiet=not debug)
+        bottle.run(app=app, host=host, port=port, debug=debug, quiet=not debug, **options)
     except OSError as error:
         # ポートが使用中、特権ポート、存在しないアドレスなど
         print(i18n.translate('error.prefix', message=error), file=sys.stderr)

@@ -158,6 +158,40 @@ overrides that if you really mean it. Restoring is a `POST` and is rejected when
 request carries a foreign `Origin`: basic auth alone would not stop another site from
 making your browser send the request for you.
 
+Without `--auth`, it also refuses requests for a domain name it does not know, because a
+website could otherwise point its own name at your machine and read your files through
+your browser (DNS rebinding). IP addresses, names without a dot, and names that only work
+locally (`.local`, `.lan`, `.home`, `.corp`, `.internal`, `.home.arpa`, `.localhost`,
+`.test`) or in your tailnet (`.ts.net`) always work. Behind a reverse proxy with a domain
+of its own, name it with `--allowed-host files.example.com`; repeat the option for more.
+
+### Without a password over Tailscale
+
+`--trust-tailscale` stops asking for the password when you connect through
+[Tailscale](https://tailscale.com/), and keeps asking everywhere else:
+
+```shell
+btrfs-timeline serve --host 0.0.0.0 --auth USER:PASSWORD --trust-tailscale
+btrfs-timeline serve --host 100.x.y.z --trust-tailscale   # Tailscale only, no password at all
+```
+
+Without `--auth`, every connection that does not come through Tailscale is refused, including
+those from the machine itself.
+
+- **Every device in your tailnet gets in without a password**, and so does any device of the
+  people you shared this machine with. They can also restore files unless you add `--read-only`.
+  Use Tailscale ACLs to limit who can reach the port.
+- **Only direct connections from another device count.** `tailscale serve`, Funnel and reverse
+  proxies on the same machine still need the password, because the server cannot tell who is
+  behind them. A proxy on *another* device of the tailnet looks like that device: do not point
+  one that is open to the internet at this server.
+- The domain name check above applies here too. Under an unknown name you are asked for the
+  password, or refused if there is none.
+- The Tailscale interface is recognized by its name, which has to start with `tailscale`
+  (`tailscale0` is the default on Linux). Otherwise the password is still required. The route
+  back to the other device must also go through Tailscale, so that a machine on your LAN
+  cannot get in by using an address from the Tailscale range.
+
 The server runs as you, so it can only read what you can read. It does not need root.
 
 ## Cockpit module

@@ -10,10 +10,14 @@
   閲覧専用なら書かせない。どれも破れたときの被害が大きい。
 """
 
+import ipaddress
 import json
 import os
 import subprocess
+import threading
+import urllib.request
 from urllib.parse import quote
+from wsgiref.simple_server import make_server
 
 import pytest
 
@@ -21,6 +25,7 @@ webtest = pytest.importorskip('webtest')
 pytest.importorskip('bottle')
 
 from btrfs_timeline.core import mounts as mounts_module  # noqa: E402
+from btrfs_timeline.web import auth as auth_module  # noqa: E402
 from btrfs_timeline.web import server as server_module  # noqa: E402
 from btrfs_timeline.web.auth import Credentials  # noqa: E402
 
@@ -303,6 +308,244 @@ def test_wrong_password_is_refused(tree):
     app = make_app(tree, credentials=Credentials('admin', 'secret'))
     app.authorization = ('Basic', ('admin', 'wrong'))
     assert app.get('/api/config', expect_errors=True).status_int == 401
+
+
+# DNS リバインディング: 攻撃者のドメイン名がこのサーバーを指すと、Origin と Host が
+# 一致するので同一オリジン検証を通ってしまう。Host の名前で断る
+REBOUND = {'Host': 'evil.example:8088', 'Origin': 'http://evil.example:8088'}
+
+
+def test_an_unknown_domain_name_cannot_read_or_restore(app, tree):
+    target = {'path': str(tree / 'notes.txt'), 'index': 1, 'in_place': True}
+    for response in (
+            app.get('/api/preview', target, headers=REBOUND, expect_errors=True),
+            app.post_json('/api/restore', target, headers=REBOUND, expect_errors=True)):
+        assert response.status_int == 403
+        assert '--allowed-host' in response.json['error']
+    assert (tree / 'notes.txt').read_text(encoding='utf-8') == 'live'
+
+    page = app.get('/', headers=REBOUND, expect_errors=True)
+    assert page.status_int == 403
+    assert page.content_type == 'text/plain'
+    assert '--allowed-host' in page.text
+
+
+@pytest.mark.parametrize('host', [
+    '127.0.0.1:8088', '[::1]:8088', '[::1]', '192.168.1.5', 'localhost:8088', 'LOCALHOST.',
+    'nas', 'nas:8088', 'NAS.local', 'nas.lan.', 'host.docker.internal:8088',
+    'nas.home.arpa', 'nas.tail1234.ts.net', '',
+])
+def test_names_an_attacker_cannot_point_here_work(app, host):
+    assert app.get('/api/config', headers={'Host': host}).status_int == 200
+
+
+def test_a_request_without_a_host_header_works(app):
+    """HTTP/1.0 のクライアント。ブラウザは必ず Host を付ける。"""
+    request = webtest.TestRequest.blank('/api/config')
+    del request.environ['HTTP_HOST']
+    assert app.do_request(request).status_int == 200
+
+
+@pytest.mark.parametrize('host', [
+    'evil.example', 'local.evil.example', 'evil-ts.net', 'ts.net', '127.0.0.1.evil.example',
+    'localhost.evil.example:8088', 'evil.example#.local', 'x@evil.example', '[::1', ':8088',
+])
+def test_other_names_are_refused(app, host):
+    # X-Forwarded-Host は攻撃者のページからも付けられるので、根拠にしない
+    headers = {'Host': host, 'X-Forwarded-Host': 'localhost'}
+    assert app.get('/api/config', headers=headers, expect_errors=True).status_int == 403
+
+
+def test_a_name_given_as_allowed_works(tree):
+    app = make_app(tree, allowed_hosts=['Files.example.com:443'])
+    for host in ('files.example.com', 'FILES.example.com.:8443'):
+        assert app.get('/api/config', headers={'Host': host}).status_int == 200
+    response = app.get('/api/config', headers=REBOUND, expect_errors=True)
+    assert response.status_int == 403
+
+
+def test_any_name_works_with_authentication(tree):
+    """ブラウザは資格情報を別のドメイン名へ送らないので、認証だけで防げる。"""
+    app = make_app(tree, credentials=Credentials('admin', 'secret'))
+    assert app.get('/api/config', headers=REBOUND, expect_errors=True).status_int == 401
+    app.authorization = ('Basic', ('admin', 'secret'))
+    assert app.get('/api/config', headers={'Host': 'files.example.com'}).status_int == 200
+
+
+# --------------------------------------------------------------------------
+# --trust-tailscale
+# --------------------------------------------------------------------------
+
+OWN = '100.100.1.1'
+OWN_V6 = 'fd7a:115c:a1e0::1'
+PEER = '100.100.2.2'
+#: 範囲の中だが、tailnet には無く、戻りの経路が LAN になるアドレス
+SPOOFED = '100.115.92.5'
+
+
+@pytest.fixture
+def tailscale(monkeypatch):
+    """Tailscale のインターフェースがある機械に見せかける。"""
+    own = {ipaddress.ip_address(OWN), ipaddress.ip_address(OWN_V6)}
+    monkeypatch.setattr(auth_module, 'own_tailscale_addresses', lambda: own)
+
+    def source_address_to(peer):
+        if str(peer) == SPOOFED:
+            return ipaddress.ip_address('192.168.1.1')
+        return ipaddress.ip_address(OWN if peer.version == 4 else OWN_V6)
+
+    monkeypatch.setattr(auth_module, 'source_address_to', source_address_to)
+
+
+def connection(peer=PEER, local=OWN, **headers):
+    environ = {'REMOTE_ADDR': peer, 'HTTP_HOST': OWN + ':8088', **headers}
+    if local is not None:
+        environ[server_module.LOCAL_ADDRESS_KEY] = local
+    return environ
+
+
+@pytest.mark.parametrize('peer, local, expected', [
+    (PEER, OWN, True),
+    ('::ffff:' + PEER, '::ffff:' + OWN, True),
+    ('fd7a:115c:a1e0::2', OWN_V6, True),
+    # 片方だけが Tailscale
+    ('192.168.1.5', OWN, False),
+    (PEER, '192.168.1.1', False),
+    # 範囲のすぐ外
+    ('100.63.255.255', OWN, False),
+    ('100.128.0.0', OWN, False),
+    ('fd7a:115c:a1e1::2', OWN_V6, False),
+    # 範囲の中だが、Tailscale のインターフェースのものではない (CGNAT)
+    (PEER, '100.100.9.9', False),
+    # LAN の機器が、範囲の中のアドレスを名乗っている
+    (SPOOFED, OWN, False),
+    ('::ffff:' + SPOOFED, '::ffff:' + OWN, False),
+    # この機械自身。逆プロキシが Tailscale のアドレスへ転送するとこうなる
+    (OWN, OWN, False),
+    ('::ffff:' + OWN, '::ffff:' + OWN, False),
+    ('127.0.0.1', '127.0.0.1', False),
+    ('::1', '::1', False),
+    (PEER, None, False),
+    (None, OWN, False),
+    ('', '', False),
+])
+def test_what_counts_as_tailscale(tailscale, peer, local, expected):
+    assert auth_module.is_via_tailscale(peer, local) is expected
+
+
+def test_nothing_is_tailscale_without_its_interface(monkeypatch):
+    monkeypatch.setattr(auth_module.socket, 'if_nameindex', lambda: [(1, 'lo'), (2, 'eth0')])
+    assert auth_module.own_tailscale_addresses() == set()
+    assert auth_module.is_via_tailscale(PEER, OWN) is False
+
+
+def test_interface_addresses_are_read(monkeypatch):
+    """ioctl の読み方の確認。どの機械にもある lo で代用する。"""
+    monkeypatch.setattr(auth_module, 'TAILSCALE_INTERFACE_PREFIX', 'lo')
+    assert ipaddress.ip_address('127.0.0.1') in auth_module.own_tailscale_addresses()
+
+
+def test_the_route_to_a_peer_is_looked_up(monkeypatch):
+    loopback = ipaddress.ip_address('127.0.0.1')
+    assert auth_module.source_address_to(loopback) == loopback
+
+    def no_route(*_):
+        raise OSError('Network is unreachable')
+
+    monkeypatch.setattr(auth_module.socket, 'socket', no_route)
+    assert auth_module.source_address_to(loopback) is None
+
+
+@pytest.mark.parametrize('host, expected', [
+    ('0.0.0.0', True), ('::', True), ('', True), ('nas.example.com', True),
+    (OWN, True), (OWN_V6, True),
+    ('192.168.1.1', False), ('127.0.0.1', False), ('fe80::1', False),
+])
+def test_where_tailscale_connections_can_arrive(host, expected):
+    assert auth_module.can_receive_tailscale(host) is expected
+
+
+@pytest.fixture
+def trusting(tree, tailscale):
+    return make_app(tree, trust_tailscale=True, credentials=Credentials('admin', 'secret'))
+
+
+def test_tailscale_needs_no_password_but_others_do(trusting):
+    def status(**options):
+        return trusting.get('/api/config', extra_environ=connection(**options),
+                            expect_errors=True).status_int
+
+    assert status() == 200
+    assert status(peer='192.168.1.5', local='192.168.1.1') == 401
+    assert status(peer='127.0.0.1', local='127.0.0.1') == 401
+    assert status(peer=OWN) == 401
+    assert status(peer=SPOOFED) == 401
+    # ヘッダーは誰でも付けられる
+    assert status(peer='127.0.0.1', local='127.0.0.1', HTTP_X_FORWARDED_FOR=PEER,
+                  HTTP_BTRFS_TIMELINE_LOCAL_ADDRESS=OWN) == 401
+
+    trusting.authorization = ('Basic', ('admin', 'secret'))
+    assert status(peer='192.168.1.5', local='192.168.1.1') == 200
+
+
+def test_tailscale_is_not_trusted_by_default(tree, tailscale):
+    app = make_app(tree, credentials=Credentials('admin', 'secret'))
+    assert app.get('/api/config', extra_environ=connection(),
+                   expect_errors=True).status_int == 401
+
+
+def test_an_unknown_name_needs_the_password_over_tailscale(trusting):
+    environ = connection(HTTP_HOST='evil.example:8088')
+    assert trusting.get('/api/config', extra_environ=environ,
+                        expect_errors=True).status_int == 401
+    trusting.authorization = ('Basic', ('admin', 'secret'))
+    assert trusting.get('/api/config', extra_environ=environ).status_int == 200
+
+
+def test_another_site_cannot_restore_over_tailscale(trusting, tree):
+    target = {'path': str(tree / 'notes.txt'), 'index': 1, 'in_place': True}
+
+    def status(**headers):
+        return trusting.post_json('/api/restore', target, expect_errors=True,
+                                  extra_environ=connection(**headers)).status_int
+
+    assert status(HTTP_ORIGIN='http://evil.example') == 403
+    assert status(HTTP_ORIGIN='null') == 403
+    assert status(HTTP_ORIGIN='http://evil.example:8088',
+                  HTTP_HOST='evil.example:8088') == 401
+    assert (tree / 'notes.txt').read_text(encoding='utf-8') == 'live'
+    assert status(HTTP_ORIGIN='http://' + OWN + ':8088') == 200
+
+
+def test_without_a_password_only_tailscale_gets_in(tree, tailscale):
+    app = make_app(tree, trust_tailscale=True)
+    assert app.get('/api/config', extra_environ=connection()).status_int == 200
+    for path in ('/', '/api/config'):
+        for environ in (connection(peer='192.168.1.5', local='192.168.1.1'),
+                        connection(peer='127.0.0.1', local='127.0.0.1'),
+                        connection(peer=OWN)):
+            response = app.get(path, extra_environ=environ, expect_errors=True)
+            assert response.status_int == 403
+            assert '--auth' in response.text
+    response = app.get('/api/config', expect_errors=True,
+                       extra_environ=connection(HTTP_HOST='evil.example'))
+    assert '--allowed-host' in response.json['error']
+
+
+def test_the_server_reports_the_address_it_received_on():
+    """``0.0.0.0`` で待ち受けても、実際に受けたアドレスが分かること。"""
+    def app(environ, start_response):
+        start_response('200 OK', [('Content-Type', 'text/plain')])
+        return [environ[server_module.LOCAL_ADDRESS_KEY].encode('ascii')]
+
+    with make_server('0.0.0.0', 0, app,
+                     handler_class=server_module._handler_class(quiet=True)) as running:
+        thread = threading.Thread(target=running.handle_request)
+        thread.start()
+        with urllib.request.urlopen(
+                'http://127.0.0.1:{0}/'.format(running.server_port), timeout=10) as response:
+            assert response.read() == b'127.0.0.1'
+        thread.join()
 
 
 def test_loopback_check():
