@@ -6,7 +6,7 @@
 **フロントエンド間で共有される API 境界** として設計されている。
 
 Cockpit モジュールにはサーバーサイドが存在せず、ブラウザ上の JavaScript から
-``cockpit.spawn([...], {superuser: "require"})`` でプロセスを起動することしかできない。
+``cockpit.spawn([...])`` でプロセスを起動することしかできない。
 そのためコア機能を複数のフロントエンドで共有する唯一の形が
 「``--json`` で機械可読な出力を返す CLI」になる。全サブコマンドが ``--json`` を持つのは
 そのためであり、出力形式を変える際は Cockpit 側との互換性を意識すること。
@@ -558,6 +558,13 @@ def cmd_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _operation_label(operation: Optional[str]) -> str:
+    """実行中の操作の表示。カーネルは、何も動いていないときに ``none`` を返す。"""
+    if operation == 'none':
+        return _('devices.operation.none')
+    return operation or '-'
+
+
 def _risk_label(risk: str) -> str:
     """危険度の表示名。
 
@@ -873,7 +880,7 @@ def cmd_devices(args: argparse.Namespace) -> int:
         print(_('devices.state',
                 state=_('devices.state.degraded' if filesystem.degraded
                         else 'devices.state.ok'),
-                operation=filesystem.exclusive_operation or '-'))
+                operation=_operation_label(filesystem.exclusive_operation)))
         if filesystem.stats_command:
             # 裏で動いたコマンドは隠さない
             print(_('devices.command-run',

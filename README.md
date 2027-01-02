@@ -69,9 +69,8 @@ btrfs-timeline browse ~/Documents --snapshot 1729
 btrfs-timeline diff ~/notes.md --from 2
 btrfs-timeline diff ~/notes.md --from 2 --to 3
 
-# Show a past version, or what changed
+# Show a past version
 btrfs-timeline preview ~/notes.md --index 2
-btrfs-timeline diff ~/notes.md --from 2
 
 # Open the web UI
 btrfs-timeline serve
@@ -320,13 +319,13 @@ btrfs_timeline/cli.py         CLI with --json on every subcommand  <- the shared
 btrfs_timeline/web/static/    The screen: index.html + app.js + style.css
                  transport.js   <- the only file a front-end replaces
    |- standalone web   imports core directly (single process)
-   |- Cockpit module   cockpit.spawn([... , "--json"], {superuser: "require"})
+   |- Cockpit module   cockpit.spawn([... , "--json"])
    `- desktop GUI      imports core, or calls the CLI
 ```
 
 A Cockpit module has no server side: it is static files plus a `manifest.json`, and reads the
 system by starting commands from the browser. That is why the shared core is a CLI that prints
-JSON. Every subcommand has `--json`, and its output is treated as a public API.
+JSON. Every subcommand except `serve` and `cockpit` has `--json`, and its output is treated as a public API.
 
 The screen is built in the browser rather than on the server, because the Cockpit module has no
 server to build it. `app.js` gets its data through `transport.js`, the only file that differs:

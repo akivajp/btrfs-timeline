@@ -132,7 +132,7 @@ th, td {
 
 th { color: var(--muted); font-weight: 600; }
 tr.live td { color: var(--accent); }
-td:last-child { display: flex; gap: 0.35rem; }
+td:last-child button + button { margin-left: 0.35rem; }
 
 .path {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;

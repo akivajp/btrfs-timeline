@@ -156,6 +156,20 @@ const usageRows = (devices) => {
   return rows;
 };
 
+// カーネルは、何も動いていないときに "none" を返す。ほかの操作の名前（balance など）はそのまま出す
+const operationLabel = (operation) =>
+  (operation === 'none' ? t('devices.operation.none') : operation || '-');
+
+// scrub の状態（core/maintenance.py の SCRUB_STATES）の表示名。知らない値はそのまま出す
+const scrubStateLabel = (state) => ({
+  running: t('web.scrub.running'),
+  finished: t('web.scrub.finished'),
+  aborted: t('web.scrub.aborted'),
+  interrupted: t('web.scrub.interrupted'),
+  none: t('web.scrub.none'),
+  unknown: t('web.scrub.unknown'),
+}[state] || state);
+
 const renderFilesystem = (filesystem, scrub) => {
   const section = node('section', 'filesystem');
   section.append(node('h2', null, filesystem.label || filesystem.uuid));
@@ -163,7 +177,7 @@ const renderFilesystem = (filesystem, scrub) => {
   const state = node('p', filesystem.degraded ? 'warning' : 'note');
   state.textContent = t('devices.state', {
     state: t(filesystem.degraded ? 'devices.state.degraded' : 'devices.state.ok'),
-    operation: filesystem.exclusive_operation || '-',
+    operation: operationLabel(filesystem.exclusive_operation),
   }).trim();
   section.append(state);
 
@@ -195,7 +209,7 @@ const renderFilesystem = (filesystem, scrub) => {
   if (scrub) {
     section.append(node('h3', null, t('web.scrub.title')));
     section.append(node('p', 'note', t('web.scrub.state', {
-      state: scrub.state,
+      state: scrubStateLabel(scrub.state),
       errors: scrub.error_summary || '-',
     })));
     if (scrub.running && scrub.percent !== null) {

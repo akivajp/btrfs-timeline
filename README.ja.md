@@ -68,9 +68,8 @@ btrfs-timeline browse ~/Documents --snapshot 1729
 btrfs-timeline diff ~/notes.md --from 2
 btrfs-timeline diff ~/notes.md --from 2 --to 3
 
-# 過去の版の内容 / 変更点
+# 過去の版の内容
 btrfs-timeline preview ~/notes.md --index 2
-btrfs-timeline diff ~/notes.md --from 2
 
 # Web UI を開く
 btrfs-timeline serve
@@ -295,7 +294,7 @@ btrfs-timeline device replace /dev/sdc /dev/sdd --path /mnt --sudo --confirm /de
 
 どの割り当てがどのデバイスにどれだけあるか（デバイスごとの内訳）を読むには、root が必要です。
 
-- **Cockpit モジュール**: Cockpit で管理者アクセスを有効にしていれば表示します。無効のときは、
+- **Cockpit モジュール**: Cockpit で管理アクセスを有効にしていれば表示します。無効のときは、
   Cockpit のヘッダーにある切り替えを案内し、有効にすると自動で読み直します。
   モジュールが管理者の権限を使うのは、この読み取りだけです。
 - **単独の Web UI**: 表示しません。ファイルを読み書きする Web サーバーを root で動かすことに
@@ -320,14 +319,14 @@ btrfs_timeline/cli.py         全サブコマンドに --json を持つ CLI  <- 
 btrfs_timeline/web/static/    画面: index.html + app.js + style.css
                  transport.js   <- フロントエンドごとに差し替える唯一のファイル
    |- スタンドアロン Web   core を直接 import (同一プロセス)
-   |- Cockpit モジュール   cockpit.spawn([... , "--json"], {superuser: "require"})
+   |- Cockpit モジュール   cockpit.spawn([... , "--json"])
    `- デスクトップ GUI     core を import、または CLI 呼び出し
 ```
 
 Cockpit モジュールにはサーバー側のプログラムがありません。静的ファイルと `manifest.json` だけで
 できていて、ブラウザからコマンドを起動してシステムの情報を読みます。
 そこで、共有するコアを「JSON を出力する CLI」にしました。
-すべてのサブコマンドに `--json` があり、その出力は公開 API として扱います。
+情報を読むコマンドと操作するコマンドにはすべて `--json` があり（`serve` と `cockpit` を除く）、その出力は公開 API として扱います。
 
 画面はサーバーではなくブラウザ側で組み立てます。サーバーで HTML を作ると、
 サーバーの無い Cockpit モジュールで使い回せないためです。

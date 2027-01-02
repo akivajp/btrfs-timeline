@@ -4,14 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.8.x | Yes |
-| 0.7.x | No — upgrade |
-| 0.6.x | No — upgrade |
-| 0.5.x | No — upgrade |
-| 0.4.x | No — upgrade |
-| 0.3.x | No — upgrade |
-| 0.2.x | No — upgrade |
-| 0.1.x | No — upgrade |
+| 0.9.x | Yes |
+| < 0.9 | No — upgrade |
 
 ## Reporting a vulnerability
 

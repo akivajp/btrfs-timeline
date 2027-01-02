@@ -1,8 +1,8 @@
 // データの取得経路。
 //
 // **Cockpit モジュールで差し替えるのはこのファイルだけ。** あちらにはサーバーが
-// 無いので、fetch ではなく cockpit.spawn(["btrfs-timeline", ..., "--json"],
-// {superuser: "require"}) でプロセスを起動して同じ JSON を得る。
+// 無いので、fetch ではなく cockpit.spawn(["btrfs-timeline", ..., "--json"])
+// でプロセスを起動して同じ JSON を得る。
 // app.js からはどちらも同じ関数名で見えるため、画面のコードは 1 つで済む。
 //
 // ここで返す JSON の形は CLI の --json 出力と同じ。形が食い違うと、
