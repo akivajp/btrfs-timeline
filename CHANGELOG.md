@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2027-01-03
+
+### Fixed
+
+- The Japanese display called a file that does not exist today "欠損", the word used for a
+  missing device. The state of a scrub and "no operation in progress" are now translated.
+- The line under the last column of a table did not line up with the other columns.
+
 ## [0.9.0] - 2026-12-27
 
 ### Security
@@ -402,6 +410,7 @@ release contains.
 - Terminal tables are padded by display width, so East Asian full-width characters line
   up.
 
+[0.9.1]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.9.1
 [0.9.0]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.9.0
 [0.8.4]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.4
 [0.8.3]: https://github.com/akivajp/btrfs-timeline/releases/tag/v0.8.3
